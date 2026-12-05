@@ -85,7 +85,7 @@ class FloatingHudManager(
             elevation = 20f
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#F0151B26")); alpha = currentConfig.bubbleAlpha
+                setColor(Color.parseColor("#F0151B26"))
                 setStroke(6, Color.parseColor("#F5B041"))
             }
         }
