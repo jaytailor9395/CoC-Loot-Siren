@@ -1,10 +1,8 @@
-name: Build & Publish LootSiren CoC Release
+name: Build & Publish LootSiren CoC v1.3
 
 on:
   push:
     branches: [ main ]
-    tags:
-      - 'v*'
   workflow_dispatch:
 
 permissions:
@@ -24,13 +22,21 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
 
       - name: Build Debug & Release APKs
-        run: ./gradlew assembleDebug assembleRelease
+        run: |
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleDebug assembleRelease
+          else
+            gradle assembleDebug assembleRelease
+          fi
 
-      - name: Rename APKs for Release
+      - name: Prepare Release APKs
         run: |
           mkdir -p release_apks
           cp app/build/outputs/apk/release/app-release.apk release_apks/LootSiren-CoC-Release.apk
@@ -41,23 +47,3 @@ jobs:
         with:
           name: CoC-Loot-Siren-APKs
           path: release_apks/*.apk
-
-      - name: Publish Official GitHub Release (v1.2)
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v1.2
-          name: "LootSiren CoC v1.2 (120Hz Liquid UI + Anti-Game-Booster Shield)"
-          body: |
-            ### 🚀 What's New in LootSiren CoC v1.2
-            - ⚡ **120Hz / 120FPS Native Display Lock** for ultra-smooth HUD & navigation
-            - 🌊 **3D Liquid Water Physics Sliders (2L – 10L+)** & 3D Water-Drop Toggle Switches
-            - 🛡️ **Anti-Game-Booster Overlay Shield** (Samsung Game Booster / Xiaomi Game Turbo bypass)
-            - 📊 **Persistent Stats & Logs** + Working Top Notification Controls
-            - 🔧 **10 Maintenance Screen Features** + Mandatory Post-Maintenance Changelog & Guided Tour
-          files: |
-            release_apks/LootSiren-CoC-Release.apk
-            release_apks/LootSiren-CoC-Debug.apk
-          prerelease: false
-          draft: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
