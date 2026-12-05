@@ -99,7 +99,8 @@ class FloatingHudManager(
                 gravity = Gravity.TOP or Gravity.START
                 x = 240
                 y = 26
-                applyCutoutMode(this)
+                preferredRefreshRate = 120f
+            applyCutoutMode(this)
             }
             bubbleParams = params
 
@@ -170,6 +171,7 @@ class FloatingHudManager(
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.CENTER
+            preferredRefreshRate = 120f
             applyCutoutMode(this)
         }
 
@@ -268,6 +270,7 @@ class FloatingHudManager(
             gravity = Gravity.TOP or Gravity.START
             x = (screenW * currentConfig.cropX).toInt()
             y = (screenH * currentConfig.cropY).toInt()
+            preferredRefreshRate = 120f
             applyCutoutMode(this)
         }
 
@@ -357,7 +360,8 @@ class FloatingHudManager(
             ).apply {
                 gravity = Gravity.TOP
                 y = 20
-                applyCutoutMode(this)
+                preferredRefreshRate = 120f
+            applyCutoutMode(this)
             }
 
             val banner = Button(context).apply {
