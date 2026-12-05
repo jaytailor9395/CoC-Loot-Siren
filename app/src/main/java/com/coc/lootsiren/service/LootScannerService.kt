@@ -9,18 +9,20 @@ import android.graphics.PixelFormat
 import android.hardware.camera2.CameraManager
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
-import android.media.*
+import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.*
 import android.speech.tts.TextToSpeech
 import androidx.core.app.NotificationCompat
 import com.coc.lootsiren.data.LootConfig
+import com.coc.lootsiren.data.LootHistoryStore
 import com.coc.lootsiren.data.PrefsManager
 import com.coc.lootsiren.ocr.LootOcrEngine
 import com.coc.lootsiren.ocr.ParsedLoot
 import com.coc.lootsiren.ui.overlay.FloatingHudManager
 import com.coc.lootsiren.utils.AppUtils
+import com.coc.lootsiren.utils.SirenAudioEngine
 import kotlinx.coroutines.*
 import java.util.Locale
 
@@ -37,6 +39,7 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var prefs: PrefsManager
     private lateinit var hud: FloatingHudManager
+    private lateinit var sirenEngine: SirenAudioEngine
     private val ocrEngine = LootOcrEngine()
 
     private var config = LootConfig()
@@ -47,7 +50,6 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
 
-    private var ringtone: Ringtone? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
 
@@ -55,7 +57,9 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
         super.onCreate()
         isRunning = true
         prefs = PrefsManager(this)
+        sirenEngine = SirenAudioEngine(this)
         tts = TextToSpeech(this, this)
+        LootHistoryStore.resetSession()
 
         hud = FloatingHudManager(
             context = this,
@@ -159,6 +163,8 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
                 val loot = ocrEngine.analyzeBitmap(frame)
                 frame.recycle()
 
+                LootHistoryStore.recordScan(loot.gold, loot.elixir)
+
                 withContext(Dispatchers.Main) {
                     hud.updateLiveLoot(loot, isPaused)
                 }
@@ -167,6 +173,7 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
                     consecutiveHits++
                     if (consecutiveHits >= 2) {
                         consecutiveHits = 0
+                        LootHistoryStore.addJackpot(loot.gold, loot.elixir, loot.darkElixir)
                         withContext(Dispatchers.Main) { triggerAlerts(loot) }
                         delay(8000)
                         withContext(Dispatchers.Main) { stopAlerts() }
@@ -218,32 +225,18 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
 
     private fun triggerAlerts(loot: ParsedLoot) {
         hud.showJackpotBanner(loot)
+        sirenEngine.startSiren(1, config.headphoneOnly)
 
-        // 1. Siren Audio (Bypass silent mode via STREAM_ALARM)
-        try {
-            val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            ringtone = RingtoneManager.getRingtone(applicationContext, alarmUri)?.apply {
-                audioAttributes = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-                play()
-            }
-        } catch (_: Exception) {}
-
-        // 2. Voice TTS Announcer
         if (config.ttsEnabled && ttsReady) {
             val msg = "Jackpot loot! ${AppUtils.formatCompact(loot.gold)} Gold, ${AppUtils.formatCompact(loot.elixir)} Elixir"
             tts?.speak(msg, TextToSpeech.QUEUE_FLUSH, null, "LOOT_TTS")
         }
 
-        // 3. Vibration
         if (config.vibrateEnabled) {
             val vib = getSystemService(Vibrator::class.java)
             vib?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 400, 200, 400), 0))
         }
 
-        // 4. Flashlight Blink
         if (config.flashEnabled) {
             try {
                 val cam = getSystemService(CameraManager::class.java)
@@ -254,7 +247,7 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun stopAlerts() {
-        try { ringtone?.stop() } catch (_: Exception) {}
+        sirenEngine.stopSiren()
         try { getSystemService(Vibrator::class.java)?.cancel() } catch (_: Exception) {}
         try {
             val cam = getSystemService(CameraManager::class.java)
