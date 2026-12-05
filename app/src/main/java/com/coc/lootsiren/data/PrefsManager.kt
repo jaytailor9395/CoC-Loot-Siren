@@ -20,6 +20,7 @@ data class LootConfig(
     val vibrateEnabled: Boolean = true,
     val headphoneOnly: Boolean = false,
     val scanIntervalMs: Long = 1500L,
+    val customSirenUri: String = "",
     val cropX: Float = 0.04f,
     val cropY: Float = 0.11f,
     val cropW: Float = 0.24f,
@@ -39,6 +40,7 @@ class PrefsManager(private val context: Context) {
         val VIBRATE_ENABLED = booleanPreferencesKey("vibrate_enabled")
         val HEADPHONE_ONLY = booleanPreferencesKey("headphone_only")
         val SCAN_INTERVAL = longPreferencesKey("scan_interval")
+        val CUSTOM_SIREN_URI = stringPreferencesKey("custom_siren_uri")
         val CROP_X = floatPreferencesKey("crop_x")
         val CROP_Y = floatPreferencesKey("crop_y")
         val CROP_W = floatPreferencesKey("crop_w")
@@ -58,6 +60,7 @@ class PrefsManager(private val context: Context) {
             vibrateEnabled = p[VIBRATE_ENABLED] ?: true,
             headphoneOnly = p[HEADPHONE_ONLY] ?: false,
             scanIntervalMs = p[SCAN_INTERVAL] ?: 1500L,
+            customSirenUri = p[CUSTOM_SIREN_URI] ?: "",
             cropX = p[CROP_X] ?: 0.04f,
             cropY = p[CROP_Y] ?: 0.11f,
             cropW = p[CROP_W] ?: 0.24f,
@@ -87,6 +90,10 @@ class PrefsManager(private val context: Context) {
             it[HEADPHONE_ONLY] = headphone
             it[SCAN_INTERVAL] = interval
         }
+    }
+
+    suspend fun setCustomSiren(uri: String) {
+        context.dataStore.edit { it[CUSTOM_SIREN_URI] = uri }
     }
 
     suspend fun updateCrop(x: Float, y: Float, w: Float, h: Float) {
