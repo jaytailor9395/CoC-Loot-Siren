@@ -1,4 +1,4 @@
-name: Build & Publish LootSiren CoC v1.5
+name: Build & Publish LootSiren CoC v1.6
 
 on:
   push:

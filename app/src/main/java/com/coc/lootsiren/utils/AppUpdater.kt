@@ -25,7 +25,7 @@ data class UpdateInfo(
 )
 
 object AppUpdater {
-    const val CURRENT_VERSION = "1.5"
+    const val CURRENT_VERSION = "1.6"
     private const val GITHUB_API_LATEST =
         "https://api.github.com/repos/jaytailor9395/CoC-Loot-Siren/releases/latest"
     private const val RAW_CONFIG_URL =
