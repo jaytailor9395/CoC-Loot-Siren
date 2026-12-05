@@ -119,88 +119,6 @@ fun LiquidWater3DSwitch(
 }
 
 @Composable
-fun LiquidWaterLootSlider(
-    value: Float,
-    onValueChange: (Float) -> Unit,
-    modifier: Modifier = Modifier,
-    valueRange: ClosedFloatingPointRange<Float> = 0f..1000000f,
-    step: Float = 50000f,
-    accentColor: Color = Color(0xFFF5B041)
-) {
-    val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(1f)
-    val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
-    val animatedFraction by animateFloatAsState(
-        targetValue = fraction,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 260f),
-        label = "sliderFill"
-    )
-    val infiniteTransition = rememberInfiniteTransition(label = "sliderWave")
-    val wavePhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing)),
-        label = "sliderPhase"
-    )
-    var trackWidthPx by remember { mutableFloatStateOf(1f) }
-
-    fun updateFromPx(xPx: Float) {
-        val rawFrac = (xPx / trackWidthPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
-        val rawVal = valueRange.start + rawFrac * span
-        val snapped = if (step > 0f) {
-            (valueRange.start + ((rawVal - valueRange.start) / step).roundToInt() * step)
-                .coerceIn(valueRange.start, valueRange.endInclusive)
-        } else {
-            rawVal
-        }
-        onValueChange(snapped)
-    }
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(34.dp)
-            .clip(RoundedCornerShape(17.dp))
-            .background(Color(0xFF0A0F1A))
-            .border(1.1.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(17.dp))
-            .pointerInput(valueRange, step) {
-                detectHorizontalDragGestures(
-                    onHorizontalDrag = { change, _ ->
-                        change.consume()
-                        updateFromPx(change.position.x)
-                    }
-                )
-            }
-            .clickable {
-                updateFromPx(trackWidthPx * 0.5f)
-            }
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            trackWidthPx = size.width.coerceAtLeast(1f)
-            val w = size.width
-            val h = size.height
-            val fillW = w * animatedFraction
-            if (fillW > 2f) {
-                val p = Path().apply {
-                    moveTo(0f, h)
-                    lineTo(0f, 0f)
-                    for (i in 0..20) {
-                        val y = (i / 20f) * h
-                        val wx = fillW + sin((y / h) * 2f * PI + wavePhase).toFloat() * 5f
-                        lineTo(wx.coerceIn(0f, w), y)
-                    }
-                    lineTo(0f, h)
-                    close()
-                }
-                drawPath(
-                    p,
-                    brush = Brush.horizontalGradient(listOf(accentColor.copy(alpha = 0.45f), accentColor))
-                )
-            }
-        }
-    }
-}
-
-@Composable
 fun LiquidWaterAdminBroadcastBanner(
     message: String,
     accentColor: Color = Color(0xFFF5B041),
@@ -909,6 +827,121 @@ fun Mandatory3DWaterSphereHero(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text("⬇", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black)
             Text(versionLabel, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+        }
+    }
+}
+
+@Composable
+fun LiquidWaterLootSlider(
+    title: String,
+    value: Int,
+    minVal: Int,
+    maxVal: Int,
+    waterColor: Color,
+    tickLabels: List<String>,
+    onValueChange: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val span = (maxVal - minVal).coerceAtLeast(1)
+    val fraction = ((value - minVal).toFloat() / span.toFloat()).coerceIn(0f, 1f)
+    val animatedFraction by animateFloatAsState(
+        targetValue = fraction,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 260f),
+        label = "lootSliderFill"
+    )
+    val infiniteTransition = rememberInfiniteTransition(label = "lootSliderWave")
+    val wavePhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing)),
+        label = "lootSliderPhase"
+    )
+    var trackWidthPx by remember { mutableFloatStateOf(1f) }
+
+    fun applyFraction(frac: Float) {
+        val clamped = frac.coerceIn(0f, 1f)
+        val raw = minVal + (clamped * span).roundToInt()
+        val snapped = ((raw - minVal + 25000) / 50000) * 50000 + minVal
+        onValueChange(snapped.coerceIn(minVal, maxVal))
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF0D131F))
+            .border(1.dp, waterColor.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(title, color = TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+            Text(
+                text = "%,d".format(java.util.Locale.ENGLISH, value),
+                color = waterColor,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(32.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF080C14))
+                .border(1.dp, waterColor.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                .pointerInput(minVal, maxVal) {
+                    detectHorizontalDragGestures(
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            applyFraction(change.position.x / trackWidthPx.coerceAtLeast(1f))
+                        }
+                    )
+                }
+                .clickable {
+                    val nextFrac = if (fraction >= 0.9f) 0.25f else (fraction + 0.25f)
+                    applyFraction(nextFrac)
+                }
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                trackWidthPx = size.width.coerceAtLeast(1f)
+                val w = size.width
+                val h = size.height
+                val fillW = w * animatedFraction
+                if (fillW > 2f) {
+                    val p = Path().apply {
+                        moveTo(0f, h)
+                        lineTo(0f, 0f)
+                        for (i in 0..20) {
+                            val y = (i / 20f) * h
+                            val wx = fillW + sin((y / h) * 2f * PI + wavePhase).toFloat() * 5f
+                            lineTo(wx.coerceIn(0f, w), y)
+                        }
+                        lineTo(0f, h)
+                        close()
+                    }
+                    drawPath(
+                        p,
+                        brush = Brush.horizontalGradient(listOf(waterColor.copy(alpha = 0.45f), waterColor))
+                    )
+                }
+            }
+        }
+
+        if (tickLabels.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                tickLabels.forEach { label ->
+                    Text(label, color = TextSecondary, fontSize = 9.5.sp)
+                }
+            }
         }
     }
 }
