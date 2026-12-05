@@ -1,4 +1,4 @@
-name: Build & Publish LootSiren CoC v1.3
+name: Build & Publish LootSiren CoC v1.5
 
 on:
   push:
@@ -39,7 +39,10 @@ jobs:
       - name: Prepare Release APKs
         run: |
           mkdir -p release_apks
-          find app/build/outputs/apk -name "*.apk" -exec cp {} release_apks/ \;
+          REL_APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          DBG_APK=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          cp "$REL_APK" release_apks/LootSiren-CoC-Release.apk
+          cp "$DBG_APK" release_apks/LootSiren-CoC-Debug.apk
           ls -la release_apks/
 
       - name: Upload Build Artifacts
