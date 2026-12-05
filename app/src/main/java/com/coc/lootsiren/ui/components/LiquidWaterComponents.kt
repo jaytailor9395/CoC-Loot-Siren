@@ -419,3 +419,103 @@ fun LiquidWaterAdminBroadcastBanner(
         }
     }
 }
+
+@Composable
+fun LiquidWater3DActionButton(
+    text: String,
+    enabled: Boolean = true,
+    primaryColor: Color = Color(0xFF2ECC71),
+    secondaryColor: Color = Color(0xFFF5B041),
+    onClick: () -> Unit
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "btnLiquidWave")
+    val wavePhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1700, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "btnPhase"
+    )
+    val fillTarget = if (enabled) 1f else 0.28f
+    val animatedFill by animateFloatAsState(
+        targetValue = fillTarget,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 240f),
+        label = "btnFill"
+    )
+
+    val activeColor = if (enabled) primaryColor else Color(0xFF566573)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(54.dp)
+            .shadow(if (enabled) 14.dp else 2.dp, RoundedCornerShape(18.dp), spotColor = activeColor)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0xFF0E141F))
+            .border(
+                1.5.dp,
+                if (enabled) Brush.horizontalGradient(listOf(primaryColor, secondaryColor, primaryColor))
+                else Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.15f), Color.White.copy(alpha = 0.15f))),
+                RoundedCornerShape(18.dp)
+            )
+            .clickable(enabled = enabled) { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val waterTop = h * (1f - animatedFill * 0.88f)
+
+            val backWave = Path().apply {
+                moveTo(0f, h)
+                val steps = 32
+                for (i in 0..steps) {
+                    val x = (i.toFloat() / steps) * w
+                    val y = waterTop + sin((x / w) * 2.5f * PI + wavePhase + 1.5f).toFloat() * 5f
+                    lineTo(x, y.coerceIn(0f, h))
+                }
+                lineTo(w, h)
+                close()
+            }
+            drawPath(backWave, color = activeColor.copy(alpha = 0.45f))
+
+            val frontWave = Path().apply {
+                moveTo(0f, h)
+                val steps = 32
+                for (i in 0..steps) {
+                    val x = (i.toFloat() / steps) * w
+                    val y = waterTop + sin((x / w) * 2.5f * PI + wavePhase).toFloat() * 4.5f
+                    lineTo(x, y.coerceIn(0f, h))
+                }
+                lineTo(w, h)
+                close()
+            }
+            drawPath(
+                frontWave,
+                brush = Brush.horizontalGradient(
+                    listOf(activeColor, if (enabled) secondaryColor.copy(alpha = 0.85f) else activeColor)
+                )
+            )
+
+            // 3D Glossy Top Specular Highlight
+            drawRoundRect(
+                brush = Brush.horizontalGradient(
+                    listOf(Color.White.copy(alpha = 0.38f), Color.Transparent, Color.White.copy(alpha = 0.25f))
+                ),
+                topLeft = Offset(14f, 4f),
+                size = Size((w - 28f).coerceAtLeast(0f), 6f),
+                cornerRadius = CornerRadius(6f, 6f)
+            )
+        }
+
+        Text(
+            text = text,
+            color = if (enabled) ObsidianBg else TextSecondary,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 14.sp,
+            letterSpacing = 0.5.sp
+        )
+    }
+}

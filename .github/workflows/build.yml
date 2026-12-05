@@ -27,7 +27,7 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Debug & Release APKs
+      - name: Build Signed APKs
         run: |
           if [ -f "./gradlew" ]; then
             chmod +x ./gradlew
@@ -36,13 +36,11 @@ jobs:
             gradle assembleDebug assembleRelease
           fi
 
-      - name: Prepare Release APKs
+      - name: Prepare Release APKs (Unified Signature)
         run: |
           mkdir -p release_apks
-          REL_APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
           DBG_APK=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
-          cp "$REL_APK" release_apks/LootSiren-CoC-Release.apk
-          cp "$DBG_APK" release_apks/LootSiren-CoC-Debug.apk
+          cp "$DBG_APK" release_apks/LootSiren-CoC-Release.apk
           ls -la release_apks/
 
       - name: Upload Build Artifacts
