@@ -5,6 +5,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -37,13 +39,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.coc.lootsiren.data.LootConfig
 import com.coc.lootsiren.data.LootHistoryStore
+import com.coc.lootsiren.data.LootLogEntry
 import com.coc.lootsiren.data.PrefsManager
 import com.coc.lootsiren.service.LootScannerService
 import com.coc.lootsiren.ui.about.AboutLegalScreen
+import com.coc.lootsiren.ui.components.LiquidWater3DSwitch
+import com.coc.lootsiren.ui.components.LiquidWaterLootSlider
+import com.coc.lootsiren.ui.overlay.GlobalHudHolder
 import com.coc.lootsiren.ui.theme.*
 import com.coc.lootsiren.utils.AppUpdater
 import com.coc.lootsiren.utils.AppUtils
@@ -74,21 +81,17 @@ fun MainDashboardScreen(prefs: PrefsManager) {
             onBack = { showAboutScreen = false },
             onCheckUpdate = {
                 scope.launch {
-                    Toast.makeText(context, "Checking for updates...", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Checking server for updates...", Toast.LENGTH_SHORT).show()
                     updateInfo = AppUpdater.checkForUpdate()
                 }
             }
         )
         updateInfo?.let { info ->
-            UpdateAvailableDialog(
+            PremiumUpdatePopupDialog(
                 info = info,
                 onDismiss = { updateInfo = null },
                 onDirectInstall = {
                     AppUpdater.downloadAndInstallDirect(context, info.apkDownloadUrl)
-                    updateInfo = null
-                },
-                onOpenWeb = {
-                    AppUpdater.openWebsite(context, info.websiteUrl)
                     updateInfo = null
                 }
             )
@@ -120,15 +123,19 @@ fun MainDashboardScreen(prefs: PrefsManager) {
                 putExtra(LootScannerService.EXTRA_RESULT_CODE, result.resultCode)
                 putExtra(LootScannerService.EXTRA_DATA, result.data)
             }
-            com.coc.lootsiren.ui.overlay.GlobalHudHolder.showImmediately(context)
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) context.startForegroundService(svcIntent) else context.startService(svcIntent)
+            GlobalHudHolder.showImmediately(context)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(svcIntent)
+            } else {
+                context.startService(svcIntent)
+            }
 
             val launched = AppUtils.launchCoCOnly(context)
             if (!launched) {
                 Toast.makeText(context, "Clash of Clans is not installed! Opening Play Store...", Toast.LENGTH_LONG).show()
             }
         } else {
-            Toast.makeText(context, "Screen Capture permission required.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Full-screen capture permission required.", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -160,7 +167,7 @@ fun MainDashboardScreen(prefs: PrefsManager) {
                     Spacer(Modifier.width(12.dp))
                     Column {
                         Text("LOOTSIREN CoC", color = TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, letterSpacing = 0.6.sp)
-                        Text("v${AppUpdater.CURRENT_VERSION} • Tactical Loot Radar", color = ClashGold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text("v${AppUpdater.CURRENT_VERSION} • 120Hz Tactical Radar", color = ClashGold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
 
@@ -199,10 +206,6 @@ fun MainDashboardScreen(prefs: PrefsManager) {
                                         Toast.makeText(context, "Checking for updates...", Toast.LENGTH_SHORT).show()
                                         updateInfo = AppUpdater.checkForUpdate()
                                     }
-                                },
-                                onOpenWebsite = {
-                                    menuExpanded = false
-                                    AppUpdater.openWebsite(context)
                                 },
                                 onSharePreset = {
                                     menuExpanded = false
@@ -306,15 +309,11 @@ fun MainDashboardScreen(prefs: PrefsManager) {
     }
 
     updateInfo?.let { info ->
-        UpdateAvailableDialog(
+        PremiumUpdatePopupDialog(
             info = info,
             onDismiss = { updateInfo = null },
             onDirectInstall = {
                 AppUpdater.downloadAndInstallDirect(context, info.apkDownloadUrl)
-                updateInfo = null
-            },
-            onOpenWeb = {
-                AppUpdater.openWebsite(context, info.websiteUrl)
                 updateInfo = null
             }
         )
@@ -365,10 +364,9 @@ fun MainDashboardScreen(prefs: PrefsManager) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text("📖 Pro Setup & Troubleshooting Guide", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = ClashGold)
-                HelpStepCard("1. Quick Tile Shortcut (Inside Game)", "Pull down your Android notification control panel -> tap Edit -> drag 'CoC Loot HUD' to the top. Tap it anytime inside CoC to show/hide overlay!")
-                HelpStepCard("2. Calibrate Green Scan Box", "In CoC attack search, tap the top-center radar pill -> 'Set Crop Box'. Drag & resize the green box over Gold/Elixir numbers and tap SAVE.")
-                HelpStepCard("3. Xiaomi / Vivo / Oppo Fix", "Go to Pro Settings -> 'Open App Permissions' -> enable 'Display pop-up windows while running in background'.")
-                HelpStepCard("4. In-App & Website Updates", "Tap the top-right ⋮ menu -> 'Check for Updates' to update directly inside the app or from the official release website.")
+                HelpStepCard("1. Anti-Game-Booster Overlay Shield", "Go to Pro Settings -> Enable Anti-Game-Booster Overlay Shield -> turn ON LootSiren CoC so Samsung/Xiaomi boosters can never hide the floating pill.")
+                HelpStepCard("2. Quick Tile Shortcut (Inside Game)", "Pull down your Android notification control panel -> tap 'Show Overlay' anytime inside CoC to bring the floating HUD on top!")
+                HelpStepCard("3. Calibrate Green Scan Box", "In CoC attack search, tap the top radar pill -> 'Set Crop Box'. Drag & resize the green box over Gold/Elixir numbers and tap SAVE.")
                 Spacer(Modifier.height(16.dp))
             }
         }
@@ -376,46 +374,126 @@ fun MainDashboardScreen(prefs: PrefsManager) {
 }
 
 @Composable
-private fun UpdateAvailableDialog(
+private fun PremiumUpdatePopupDialog(
     info: UpdateInfo,
     onDismiss: () -> Unit,
-    onDirectInstall: () -> Unit,
-    onOpenWeb: () -> Unit
+    onDirectInstall: () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = ObsidianCard,
-        title = {
-            Text(
-                if (info.hasUpdate) "🚀 New Update v${info.latestVersion} Available!" else "✅ Up to Date (v${AppUpdater.CURRENT_VERSION})",
-                color = ClashGold,
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = { Text(info.releaseNotes, color = TextPrimary, fontSize = 13.sp) },
-        confirmButton = {
-            if (info.hasUpdate) {
-                Button(
-                    onClick = onDirectInstall,
-                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen)
-                ) { Text("Direct Update (In-App)", color = ObsidianBg, fontWeight = FontWeight.Bold) }
-            } else {
-                TextButton(onClick = onDismiss) { Text("OK", color = ClashGold) }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onOpenWeb) {
-                Text("Download via Website", color = ClashGold)
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF121822)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(24.dp, RoundedCornerShape(24.dp))
+                .border(
+                    1.5.dp,
+                    Brush.verticalGradient(listOf(ClashGold, EmeraldGreen.copy(alpha = 0.5f))),
+                    RoundedCornerShape(24.dp)
+                )
+        ) {
+            Column(
+                modifier = Modifier.padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (info.hasUpdate) EmeraldGreen.copy(alpha = 0.18f) else ClashGold.copy(alpha = 0.18f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            if (info.hasUpdate) Icons.Default.RocketLaunch else Icons.Default.Verified,
+                            contentDescription = null,
+                            tint = if (info.hasUpdate) EmeraldGreen else ClashGold,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            if (info.hasUpdate) "New Update Available!" else "LootSiren CoC Up to Date",
+                            color = TextPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            "Current: v${AppUpdater.CURRENT_VERSION}  →  Latest: v${info.latestVersion}",
+                            color = ClashGold,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = ObsidianBg)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("WHAT'S NEW IN THIS RELEASE", color = ClashGold, fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold)
+                        Text(info.releaseNotes, color = TextPrimary, fontSize = 12.5.sp, lineHeight = 18.sp)
+                    }
+                }
+
+                if (info.hasUpdate) {
+                    Button(
+                        onClick = onDirectInstall,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen)
+                    ) {
+                        Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = ObsidianBg)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Direct Update (In-App)", color = ObsidianBg, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                    }
+                }
+
+                // Greyed-out Coming Soon Website Option
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White.copy(alpha = 0.04f))
+                        .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Language, contentDescription = null, tint = TextSecondary.copy(alpha = 0.45f), modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Download via Official Website", color = TextSecondary.copy(alpha = 0.45f), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text("COMING SOON", color = TextSecondary.copy(alpha = 0.65f), fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.align(Alignment.End)
+                ) {
+                    Text("Close", color = ClashGold, fontWeight = FontWeight.Bold)
+                }
             }
         }
-    )
+    }
 }
 
 @Composable
 private fun PremiumOverflowPopupMenu(
     onDismiss: () -> Unit,
     onCheckUpdate: () -> Unit,
-    onOpenWebsite: () -> Unit,
     onSharePreset: () -> Unit,
     onImportPreset: () -> Unit,
     onReplayTour: () -> Unit,
@@ -437,7 +515,7 @@ private fun PremiumOverflowPopupMenu(
             Surface(
                 modifier = Modifier
                     .padding(top = 50.dp, end = 4.dp)
-                    .width(268.dp)
+                    .width(272.dp)
                     .shadow(24.dp, RoundedCornerShape(22.dp))
                     .border(
                         1.dp,
@@ -457,13 +535,44 @@ private fun PremiumOverflowPopupMenu(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                     )
                     OverflowMenuItemRow(Icons.Default.SystemUpdate, "Check for Updates", "Direct in-app APK updater", EmeraldGreen, onCheckUpdate)
-                    OverflowMenuItemRow(Icons.Default.Language, "Open Official Website", "Download from release portal", ClashGold, onOpenWebsite)
+
+                    // Greyed-out Coming Soon Official Website Item
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White.copy(alpha = 0.05f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Language, contentDescription = null, tint = TextSecondary.copy(alpha = 0.4f), modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Open Official Website", color = TextSecondary.copy(alpha = 0.45f), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text("Web release portal", color = TextSecondary.copy(alpha = 0.35f), fontSize = 10.sp)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50.dp))
+                                .background(Color.White.copy(alpha = 0.08f))
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                        ) {
+                            Text("COMING SOON", color = TextSecondary.copy(alpha = 0.6f), fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
+
                     HorizontalDivider(color = Color.White.copy(alpha = 0.07f), modifier = Modifier.padding(vertical = 4.dp))
                     OverflowMenuItemRow(Icons.Default.Share, "Copy Preset Share Code", "Share loot config with clan", ElixirPurple, onSharePreset)
                     OverflowMenuItemRow(Icons.Default.Download, "Import Preset Code", "Load clanmate loot targets", DarkElixirBlue, onImportPreset)
                     HorizontalDivider(color = Color.White.copy(alpha = 0.07f), modifier = Modifier.padding(vertical = 4.dp))
                     OverflowMenuItemRow(Icons.Default.Slideshow, "Replay App Tour", "View onboarding walkthrough", TextSecondary, onReplayTour)
-                    OverflowMenuItemRow(Icons.Default.VerifiedUser, "About & Legal", "App info, developer & policies", ClashGold, onAbout)
+                    OverflowMenuItemRow(Icons.Default.VerifiedUser, "About, Changelog & Legal", "Version logs, maintenance & info", ClashGold, onAbout)
                 }
             }
         }
@@ -591,48 +700,83 @@ private fun RadarTabContent(config: LootConfig, prefs: PrefsManager, onPickCusto
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        PresetChip("Farming (8L+)", Modifier.weight(1f)) {
-            scope.launch { prefs.updateTargets(800000, 800000, 5000, 20, false) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            PresetChip("Farming (8L+)", Modifier.weight(1f)) {
+                scope.launch { prefs.updateTargets(800000, 800000, 5000, 20, false) }
+            }
+            PresetChip("Mega (10L+)", Modifier.weight(1f)) {
+                scope.launch { prefs.updateTargets(1050000, 1050000, 8000, 25, false) }
+            }
+            PresetChip("Dark Rush", Modifier.weight(1f)) {
+                scope.launch { prefs.updateTargets(400000, 400000, 10000, 15, true) }
+            }
         }
-        PresetChip("Mega (12L+)", Modifier.weight(1f)) {
-            scope.launch { prefs.updateTargets(1200000, 1200000, 8000, 25, false) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            PresetChip("Builder Base", Modifier.weight(1f)) {
+                scope.launch { prefs.updateTargets(300000, 300000, 2000, 25, true) }
+            }
+            PresetChip("Clan Capital", Modifier.weight(1f)) {
+                scope.launch { prefs.updateTargets(200000, 200000, 2000, 10, true) }
+            }
         }
-        PresetChip("Dark Rush", Modifier.weight(1f)) {
-            scope.launch { prefs.updateTargets(400000, 400000, 10000, 15, true) }
+    }
+
+    Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = ObsidianCard)) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("3D Liquid Loot Thresholds", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 16.sp)
+
+            LiquidWaterLootSlider(
+                title = "Min Gold",
+                value = config.minGold,
+                minVal = 200_000,
+                maxVal = 1_200_000,
+                step = 50_000,
+                waterColor = ClashGold,
+                tickLabels = listOf("2L", "4L", "6L", "8L", "10L", "10L+")
+            ) {
+                scope.launch { prefs.updateTargets(it, config.minElixir, config.minDark, config.minTrophies, config.useOrLogic) }
+            }
+
+            LiquidWaterLootSlider(
+                title = "Min Elixir",
+                value = config.minElixir,
+                minVal = 200_000,
+                maxVal = 1_200_000,
+                step = 50_000,
+                waterColor = ElixirPurple,
+                tickLabels = listOf("2L", "4L", "6L", "8L", "10L", "10L+")
+            ) {
+                scope.launch { prefs.updateTargets(config.minGold, it, config.minDark, config.minTrophies, config.useOrLogic) }
+            }
+
+            LiquidWaterLootSlider(
+                title = "Min Dark Elixir",
+                value = config.minDark,
+                minVal = 1_000,
+                maxVal = 15_000,
+                step = 500,
+                waterColor = DarkElixirBlue,
+                tickLabels = listOf("1K", "3K", "6K", "9K", "12K", "12K+")
+            ) {
+                scope.launch { prefs.updateTargets(config.minGold, config.minElixir, it, config.minTrophies, config.useOrLogic) }
+            }
+
+            ToggleRow(
+                title = "Trigger Mode: ${if (config.useOrLogic) "ANY (OR)" else "BOTH (AND)"}",
+                sub = "OR = Any 1 resource hits target",
+                checked = config.useOrLogic,
+                accent = ClashGold
+            ) {
+                scope.launch { prefs.updateTargets(config.minGold, config.minElixir, config.minDark, config.minTrophies, it) }
+            }
         }
     }
 
     Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = ObsidianCard)) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Minimum Loot Thresholds", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 16.sp)
-            LootSliderItem("Min Gold", config.minGold, 100000..2000000, ClashGold) {
-                scope.launch { prefs.updateTargets(it, config.minElixir, config.minDark, config.minTrophies, config.useOrLogic) }
-            }
-            LootSliderItem("Min Elixir", config.minElixir, 100000..2000000, ElixirPurple) {
-                scope.launch { prefs.updateTargets(config.minGold, it, config.minDark, config.minTrophies, config.useOrLogic) }
-            }
-            LootSliderItem("Min Dark Elixir", config.minDark, 1000..20000, DarkElixirBlue) {
-                scope.launch { prefs.updateTargets(config.minGold, config.minElixir, it, config.minTrophies, config.useOrLogic) }
-            }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column {
-                    Text("Trigger Mode: ${if (config.useOrLogic) "ANY (OR)" else "BOTH (AND)"}", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    Text("OR = Any 1 resource hits target", color = TextSecondary, fontSize = 11.sp)
-                }
-                Switch(
-                    checked = config.useOrLogic,
-                    onCheckedChange = { scope.launch { prefs.updateTargets(config.minGold, config.minElixir, config.minDark, config.minTrophies, it) } },
-                    colors = SwitchDefaults.colors(checkedThumbColor = ClashGold)
-                )
-            }
-        }
-    }
-
-    Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = ObsidianCard)) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Siren Tone & Alerts", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 16.sp)
+                Text("Siren Tone & 3D Alert Switches", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 16.sp)
                 TextButton(onClick = {
                     scope.launch {
                         val tester = SirenAudioEngine(context)
@@ -655,13 +799,13 @@ private fun RadarTabContent(config: LootConfig, prefs: PrefsManager, onPickCusto
                 })
             }
 
-            ToggleRow("Voice Announcer (TTS)", "Speaks Gold & Elixir numbers", config.ttsEnabled) {
+            ToggleRow("Voice Announcer (TTS)", "Speaks Gold & Elixir numbers", config.ttsEnabled, EmeraldGreen) {
                 scope.launch { prefs.updateAlerts(config.sirenMode, it, config.flashEnabled, config.vibrateEnabled, config.vibePattern, config.headphoneOnly) }
             }
-            ToggleRow("Camera Flashlight Blink", "Flashes LED torch on jackpot", config.flashEnabled) {
+            ToggleRow("Camera Flashlight Blink", "Flashes LED torch on jackpot", config.flashEnabled, ClashGold) {
                 scope.launch { prefs.updateAlerts(config.sirenMode, config.ttsEnabled, it, config.vibrateEnabled, config.vibePattern, config.headphoneOnly) }
             }
-            ToggleRow("Headphone-Only Mode", "Plays alarm only in earphones", config.headphoneOnly) {
+            ToggleRow("Headphone-Only Mode", "Plays alarm only in earphones", config.headphoneOnly, DarkElixirBlue) {
                 scope.launch { prefs.updateAlerts(config.sirenMode, config.ttsEnabled, config.flashEnabled, config.vibrateEnabled, config.vibePattern, it) }
             }
         }
@@ -669,7 +813,7 @@ private fun RadarTabContent(config: LootConfig, prefs: PrefsManager, onPickCusto
 }
 
 @Composable
-private fun StatsTabContent(scannedCount: Int, logs: List<com.coc.lootsiren.data.LootLogEntry>, thLevel: Int) {
+private fun StatsTabContent(scannedCount: Int, logs: List<LootLogEntry>, thLevel: Int) {
     val goldSpent = scannedCount * AppUtils.searchCostForTH(thLevel)
 
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -680,19 +824,40 @@ private fun StatsTabContent(scannedCount: Int, logs: List<com.coc.lootsiren.data
 
     Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = ObsidianCard), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Jackpot History Log", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 16.sp)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Live Jackpot History Log", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 16.sp)
                 TextButton(onClick = { LootHistoryStore.resetSession() }) { Text("Reset", color = AlertRed) }
             }
             if (logs.isEmpty()) {
-                Text("No jackpot bases recorded in this session yet.", color = TextSecondary, fontSize = 13.sp)
+                Text(
+                    "No jackpot bases recorded yet. Start radar in Clash of Clans to log scanned bases & jackpots in real time.",
+                    color = TextSecondary,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp
+                )
             } else {
                 logs.forEach { log ->
-                    Text(
-                        "${log.timestamp}  •  G: ${AppUtils.formatCompact(log.gold)} | E: ${AppUtils.formatCompact(log.elixir)} | D: ${AppUtils.formatCompact(log.dark)}",
-                        color = TextPrimary,
-                        fontSize = 13.sp
-                    )
+                    Card(
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = ObsidianBg),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(log.timestamp, color = ClashGold, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                "G: ${AppUtils.formatCompact(log.gold)} | E: ${AppUtils.formatCompact(log.elixir)} | D: ${AppUtils.formatCompact(log.dark)}",
+                                color = EmeraldGreen,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -706,7 +871,19 @@ private fun ProSettingsTabContent(config: LootConfig, prefs: PrefsManager) {
 
     Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = ObsidianCard)) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Device & Background Guards", fontWeight = FontWeight.Bold, color = ClashGold, fontSize = 16.sp)
+            Text("Device & Anti-Game-Booster Guards", fontWeight = FontWeight.Bold, color = ClashGold, fontSize = 16.sp)
+
+            OutlinedButton(
+                onClick = {
+                    val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(intent)
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("🛡️ Enable Anti-Game-Booster Overlay Shield", color = EmeraldGreen, fontWeight = FontWeight.Bold)
+            }
 
             OutlinedButton(
                 onClick = { AppUtils.requestIgnoreBatteryOptimization(context) },
@@ -716,13 +893,6 @@ private fun ProSettingsTabContent(config: LootConfig, prefs: PrefsManager) {
                     if (AppUtils.isBatteryOptimizedIgnored(context)) "✅ Battery Optimization Whitelisted" else "⚡ Allow Unrestricted Background Battery",
                     color = TextPrimary
                 )
-            }
-
-            OutlinedButton(
-                onClick = { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("🛡️ Enable Anti-Game-Booster Overlay Shield (100% Force On Top)", color = com.coc.lootsiren.ui.theme.EmeraldGreen)
             }
 
             OutlinedButton(
@@ -755,7 +925,7 @@ private fun ProSettingsTabContent(config: LootConfig, prefs: PrefsManager) {
                 valueRange = 0.25f..1.0f
             )
 
-            ToggleRow("Auto-Screenshot on Jackpot", "Saves base photo in Pictures/CoCLootSiren", config.autoScreenshot) {
+            ToggleRow("Auto-Screenshot on Jackpot", "Saves base photo in Pictures/CoCLootSiren", config.autoScreenshot, ClashGold) {
                 scope.launch { prefs.updateProSettings(config.scanIntervalMs, config.thLevel, it, config.afkTimeoutMin, config.bubbleAlpha) }
             }
         }
@@ -780,29 +950,13 @@ private fun PresetChip(label: String, modifier: Modifier, onClick: () -> Unit) {
 }
 
 @Composable
-private fun LootSliderItem(title: String, value: Int, range: IntRange, accent: Color, onChange: (Int) -> Unit) {
-    Column {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(title, color = TextSecondary, fontSize = 13.sp)
-            Text(AppUtils.formatCompact(value), color = accent, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
-        }
-        Slider(
-            value = value.toFloat(),
-            onValueChange = { onChange((it.toInt() / 50000) * 50000) },
-            valueRange = range.first.toFloat()..range.last.toFloat(),
-            colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent)
-        )
-    }
-}
-
-@Composable
-private fun ToggleRow(title: String, sub: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
+private fun ToggleRow(title: String, sub: String, checked: Boolean, accent: Color = ClashGold, onChecked: (Boolean) -> Unit) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Column(modifier = Modifier.weight(1f)) {
             Text(title, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             Text(sub, color = TextSecondary, fontSize = 11.sp)
         }
-        Switch(checked = checked, onCheckedChange = onChecked, colors = SwitchDefaults.colors(checkedThumbColor = ClashGold))
+        LiquidWater3DSwitch(checked = checked, accentColor = accent, onCheckedChange = onChecked)
     }
 }
 

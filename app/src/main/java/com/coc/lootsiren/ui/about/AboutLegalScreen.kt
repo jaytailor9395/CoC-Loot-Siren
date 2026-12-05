@@ -84,8 +84,8 @@ fun AboutLegalScreen(
                 }
                 Spacer(Modifier.width(14.dp))
                 Column {
-                    Text("About & Legal", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("LootSiren CoC • App & Fair-Play Info", color = TextSecondary, fontSize = 12.sp)
+                    Text("About, Changelog & Legal", color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("LootSiren CoC • Version & Maintenance Logs", color = TextSecondary, fontSize = 12.sp)
                 }
             }
         }
@@ -98,16 +98,52 @@ fun AboutLegalScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. APP INFORMATION CARD
+            // 1. APP INFORMATION
             SectionCard(title = "App Information", icon = Icons.Default.Info) {
                 InfoKeyValueRow("App Name", "LootSiren CoC")
                 InfoKeyValueRow("Current Version", "v$versionName")
                 InfoKeyValueRow("Version Code", versionCode)
                 InfoKeyValueRow("Package Name", packageName)
-                InfoKeyValueRow("Release Channel", "Official GitHub Release Build")
+                InfoKeyValueRow("Official Website", "Coming Soon")
             }
 
-            // 2. DEVELOPER INFORMATION CARD
+            // 2. VERSION CHANGELOG HISTORY
+            SectionCard(title = "Version Changelog", icon = Icons.Default.History) {
+                ChangelogVersionEntry(
+                    version = "v1.2 (Latest Build)",
+                    date = "05 Dec 2026",
+                    changes = "• 3D Real-Physics Liquid Water Loot Sliders (2L–10L+) & Switches\n• Anti-Game-Booster System Overlay Shield\n• Working Notification Bar Controls & Persistent Stats\n• Maintenance History & Mandatory Post-Maintenance Tour"
+                )
+                HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                ChangelogVersionEntry(
+                    version = "v1.1",
+                    date = "04 Dec 2026",
+                    changes = "• 120Hz / 120FPS Native Display Mode Lock\n• Tamper-Proof IST Server Maintenance Countdown\n• Premium Floating Overflow Menu & Capsule Bottom Nav"
+                )
+                HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                ChangelogVersionEntry(
+                    version = "v1.0",
+                    date = "03 Dec 2026",
+                    changes = "• Initial Release with Google ML Kit Offline OCR\n• Draggable Floating HUD & Resizable Crop Box\n• Police/Nuclear Sirens, TTS Voice & Flashlight Alerts"
+                )
+            }
+
+            // 3. MAINTENANCE HISTORY LOG
+            SectionCard(title = "Server Maintenance History", icon = Icons.Default.Engineering) {
+                ChangelogVersionEntry(
+                    version = "Last Maintenance • 05 Dec 2026 (05:30 PM IST)",
+                    date = "Completed",
+                    changes = "Upgraded optical radar thresholds (2L–10L+), 3D liquid UI physics, and real-time GitHub config sync."
+                )
+                HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                ChangelogVersionEntry(
+                    version = "Previous • 04 Dec 2026 (09:00 PM IST)",
+                    date = "Completed",
+                    changes = "Added IST server clock sync and Clash of Clans full-screen landscape overlay improvements."
+                )
+            }
+
+            // 4. DEVELOPER INFORMATION
             SectionCard(title = "Developed By", icon = Icons.Default.Code) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
                     Box(
@@ -126,30 +162,16 @@ fun AboutLegalScreen(
                     }
                 }
                 Text(
-                    "Credits: Built with Kotlin, Jetpack Compose Material 3, and Google ML Kit offline optical recognition for fair-play Clash of Clans farming.",
-                    color = TextSecondary,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "© 2026 Jay Tailor. Independent fan-made utility. Not affiliated with, endorsed, or sponsored by Supercell.",
+                    "© 2026 Jay Tailor. Independent fair-play utility. Not affiliated with, endorsed, or sponsored by Supercell.",
                     color = TextSecondary.copy(alpha = 0.8f),
                     fontSize = 11.sp,
                     lineHeight = 15.sp
                 )
             }
 
-            // 3. UPDATE INFORMATION CARD
+            // 5. UPDATE CHECK BUTTONS (Website Disabled as Coming Soon)
             SectionCard(title = "Update Information", icon = Icons.Default.SystemUpdate) {
                 InfoKeyValueRow("Installed Version", "v$versionName (Build $versionCode)")
-                Text(
-                    "What's New in v$versionName:\n• Premium Dark Gaming UI & Floating Overflow Menu\n• Exclusive Clash of Clans Full-Screen Radar\n• Built-in Police/Nuclear Siren & Custom MP3 Picker\n• In-App Direct APK & Website Dual Updater",
-                    color = TextSecondary,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp
-                )
-                Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     Button(
                         onClick = onCheckUpdate,
@@ -160,16 +182,17 @@ fun AboutLegalScreen(
                         Text("Check Updates", color = ObsidianBg, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                     OutlinedButton(
-                        onClick = { AppUpdater.openWebsite(context) },
+                        onClick = {},
+                        enabled = false,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("Release Page", color = ClashGold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text("Website (Coming Soon)", color = TextSecondary.copy(alpha = 0.5f), fontSize = 11.sp)
                     }
                 }
             }
 
-            // 4. LEGAL & SUPPORT CARD (Expandable Accordions)
+            // 6. LEGAL & SUPPORT
             SectionCard(title = "Legal & Support", icon = Icons.Default.VerifiedUser) {
                 ExpandableLegalItem(
                     title = "Privacy Policy",
@@ -191,25 +214,21 @@ fun AboutLegalScreen(
                     expanded = expandedLegalIdx == 2,
                     onToggle = { expandedLegalIdx = if (expandedLegalIdx == 2) -1 else 2 }
                 )
-                HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { AppUpdater.openWebsite(context) }
-                        .padding(vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text("Contact & Support", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        Text("GitHub Issues & Official Release Portal", color = ClashGold, fontSize = 11.sp)
-                    }
-                    Icon(Icons.Default.OpenInNew, contentDescription = null, tint = ClashGold, modifier = Modifier.size(18.dp))
-                }
             }
 
             Spacer(Modifier.height(20.dp))
         }
+    }
+}
+
+@Composable
+private fun ChangelogVersionEntry(version: String, date: String, changes: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.padding(vertical = 4.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(version, color = EmeraldGreen, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+            Text(date, color = ClashGold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Text(changes, color = TextSecondary, fontSize = 11.5.sp, lineHeight = 16.sp)
     }
 }
 
