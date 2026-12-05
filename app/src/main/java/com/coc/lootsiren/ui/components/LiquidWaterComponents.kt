@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +25,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -33,6 +35,7 @@ import com.coc.lootsiren.ui.theme.ObsidianBg
 import com.coc.lootsiren.ui.theme.TextPrimary
 import com.coc.lootsiren.ui.theme.TextSecondary
 import kotlin.math.PI
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 @Composable
@@ -116,6 +119,88 @@ fun LiquidWater3DSwitch(
 }
 
 @Composable
+fun LiquidWaterLootSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1000000f,
+    step: Float = 50000f,
+    accentColor: Color = Color(0xFFF5B041)
+) {
+    val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(1f)
+    val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
+    val animatedFraction by animateFloatAsState(
+        targetValue = fraction,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 260f),
+        label = "sliderFill"
+    )
+    val infiniteTransition = rememberInfiniteTransition(label = "sliderWave")
+    val wavePhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing)),
+        label = "sliderPhase"
+    )
+    var trackWidthPx by remember { mutableFloatStateOf(1f) }
+
+    fun updateFromPx(xPx: Float) {
+        val rawFrac = (xPx / trackWidthPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+        val rawVal = valueRange.start + rawFrac * span
+        val snapped = if (step > 0f) {
+            (valueRange.start + ((rawVal - valueRange.start) / step).roundToInt() * step)
+                .coerceIn(valueRange.start, valueRange.endInclusive)
+        } else {
+            rawVal
+        }
+        onValueChange(snapped)
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(34.dp)
+            .clip(RoundedCornerShape(17.dp))
+            .background(Color(0xFF0A0F1A))
+            .border(1.1.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(17.dp))
+            .pointerInput(valueRange, step) {
+                detectHorizontalDragGestures(
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        updateFromPx(change.position.x)
+                    }
+                )
+            }
+            .clickable {
+                updateFromPx(trackWidthPx * 0.5f)
+            }
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            trackWidthPx = size.width.coerceAtLeast(1f)
+            val w = size.width
+            val h = size.height
+            val fillW = w * animatedFraction
+            if (fillW > 2f) {
+                val p = Path().apply {
+                    moveTo(0f, h)
+                    lineTo(0f, 0f)
+                    for (i in 0..20) {
+                        val y = (i / 20f) * h
+                        val wx = fillW + sin((y / h) * 2f * PI + wavePhase).toFloat() * 5f
+                        lineTo(wx.coerceIn(0f, w), y)
+                    }
+                    lineTo(0f, h)
+                    close()
+                }
+                drawPath(
+                    p,
+                    brush = Brush.horizontalGradient(listOf(accentColor.copy(alpha = 0.45f), accentColor))
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun LiquidWaterAdminBroadcastBanner(
     message: String,
     accentColor: Color = Color(0xFFF5B041),
@@ -181,6 +266,124 @@ fun LiquidWaterAdminBroadcastBanner(
                     modifier = Modifier
                         .size(18.dp)
                         .clickable { onDismiss() }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun Broadcast3DBubblePhysicsCard(
+    message: String,
+    accentColor: Color = Color(0xFFF5B041),
+    onOpenPopup: (() -> Unit)? = null
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "bcast3DBubblePhys")
+    val phase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing)),
+        label = "bcastBubblePhase"
+    )
+    val verticalPulse by infiniteTransition.animateFloat(
+        initialValue = -6f,
+        targetValue = 6f,
+        animationSpec = infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "bcastUpDownPulse"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .offset(y = verticalPulse.dp)
+            .shadow(16.dp, RoundedCornerShape(20.dp), spotColor = accentColor)
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color(0xFF0E1523))
+            .border(
+                1.3.dp,
+                Brush.horizontalGradient(listOf(accentColor, Color(0xFF2ECC71), accentColor)),
+                RoundedCornerShape(20.dp)
+            )
+            .clickable(enabled = onOpenPopup != null) { onOpenPopup?.invoke() }
+    ) {
+        Canvas(modifier = Modifier.matchParentSize()) {
+            val w = size.width
+            val h = size.height
+            val baseWaterY = h * 0.62f
+
+            val wave = Path().apply {
+                moveTo(0f, h)
+                for (i in 0..32) {
+                    val x = (i / 32f) * w
+                    val y = baseWaterY + sin((x / w) * 2.4f * PI + phase).toFloat() * 5f
+                    lineTo(x, y)
+                }
+                lineTo(w, h)
+                close()
+            }
+            drawPath(wave, color = accentColor.copy(alpha = 0.16f))
+
+            val bubbles = listOf(
+                Triple(0.14f, 6f, 1.0f),
+                Triple(0.36f, 8.5f, 2.2f),
+                Triple(0.62f, 5.5f, 3.6f),
+                Triple(0.84f, 7.5f, 4.8f)
+            )
+            bubbles.forEach { (xf, r, offsetSeed) ->
+                val bx = w * xf
+                val normOsc = ((sin((phase + offsetSeed).toDouble()) + 1.0) * 0.5).toFloat()
+                val by = (h * 0.84f) - normOsc * (h * 0.66f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.55f),
+                            accentColor.copy(alpha = 0.42f),
+                            Color(0xFF2ECC71).copy(alpha = 0.12f)
+                        ),
+                        center = Offset(bx - r * 0.25f, by - r * 0.25f),
+                        radius = r * 1.3f
+                    ),
+                    radius = r,
+                    center = Offset(bx, by)
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .shadow(8.dp, CircleShape, spotColor = accentColor)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(listOf(Color.White.copy(alpha = 0.35f), accentColor.copy(alpha = 0.28f)))
+                    )
+                    .border(1.dp, accentColor.copy(alpha = 0.8f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.Campaign, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    "LIVE BROADCAST • 3D BUBBLE STREAM",
+                    color = accentColor,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.7.sp
+                )
+                Text(
+                    message,
+                    color = TextPrimary,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -561,7 +764,6 @@ fun Android3DDigitalClockCard(
                     listOf(accentColor.copy(alpha = 0.16f), Color(0xFFF5B041).copy(alpha = 0.14f))
                 )
             )
-            // 3D Top Gloss Highlight
             drawRoundRect(
                 brush = Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.Transparent)),
                 topLeft = Offset(16f, 4f),
@@ -625,7 +827,7 @@ fun Android3DDigitalClockCard(
                 Column(horizontalAlignment = Alignment.End) {
                     Text("UPDATE RELEASED", color = TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        text = updateReleasedTime.ifBlank { "Live Now • IST" },
+                        text = updateReleasedTime.ifBlank { "05 Dec 2026 • 08:03 PM IST" },
                         color = Color(0xFF5DADE2),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold
@@ -697,7 +899,6 @@ fun Mandatory3DWaterSphereHero(
                 brush = Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.65f), accentColor.copy(alpha = 0.25f)))
             )
 
-            // 3D Glossy Droplet Highlight
             drawCircle(
                 brush = Brush.radialGradient(listOf(Color.White.copy(alpha = 0.48f), Color.Transparent)),
                 radius = w * 0.21f,
@@ -708,567 +909,6 @@ fun Mandatory3DWaterSphereHero(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text("⬇", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black)
             Text(versionLabel, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-        }
-    }
-}
-
-@Composable
-fun Android3DDigitalClockCard(
-    baseServerEpochMs: Long,
-    baseElapsedRealtimeMs: Long,
-    updateReleasedTime: String,
-    accentColor: Color = Color(0xFF2ECC71)
-) {
-    var digitalTime by remember { mutableStateOf("--:--:--") }
-    var amPmLabel by remember { mutableStateOf("IST") }
-    var dateText by remember { mutableStateOf("Syncing IST...") }
-
-    LaunchedEffect(baseServerEpochMs, baseElapsedRealtimeMs) {
-        val zone = java.time.ZoneId.of("Asia/Kolkata")
-        val digFmt = java.time.format.DateTimeFormatter.ofPattern("hh:mm:ss", java.util.Locale.ENGLISH)
-        val periodFmt = java.time.format.DateTimeFormatter.ofPattern("a", java.util.Locale.ENGLISH)
-        val dayFmt = java.time.format.DateTimeFormatter.ofPattern("EEE, dd MMM yyyy", java.util.Locale.ENGLISH)
-        while (true) {
-            val trustedEpoch = if (baseServerEpochMs > 0L) {
-                baseServerEpochMs + (android.os.SystemClock.elapsedRealtime() - baseElapsedRealtimeMs)
-            } else {
-                System.currentTimeMillis()
-            }
-            val zdt = java.time.Instant.ofEpochMilli(trustedEpoch).atZone(zone)
-            digitalTime = zdt.format(digFmt)
-            amPmLabel = "${zdt.format(periodFmt)} • IST"
-            dateText = zdt.format(dayFmt)
-            kotlinx.coroutines.delay(1000L)
-        }
-    }
-
-    val infiniteTransition = rememberInfiniteTransition(label = "dig3DClockWave")
-    val wavePhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(2100, easing = LinearEasing)),
-        label = "dig3DPhase"
-    )
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(14.dp, RoundedCornerShape(20.dp), spotColor = accentColor)
-            .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF0B111C))
-            .border(
-                1.3.dp,
-                Brush.horizontalGradient(listOf(Color(0xFFFF9933), accentColor, Color(0xFFF5B041))),
-                RoundedCornerShape(20.dp)
-            )
-    ) {
-        Canvas(modifier = Modifier.matchParentSize()) {
-            val w = size.width
-            val h = size.height
-            val waterY = h * 0.64f
-            val wavePath = Path().apply {
-                moveTo(0f, h)
-                for (i in 0..32) {
-                    val x = (i / 32f) * w
-                    val y = waterY + sin((x / w) * 2.4f * PI + wavePhase).toFloat() * 5f
-                    lineTo(x, y)
-                }
-                lineTo(w, h)
-                close()
-            }
-            drawPath(
-                wavePath,
-                brush = Brush.horizontalGradient(
-                    listOf(accentColor.copy(alpha = 0.16f), Color(0xFFF5B041).copy(alpha = 0.14f))
-                )
-            )
-            // 3D Top Gloss Highlight
-            drawRoundRect(
-                brush = Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.Transparent)),
-                topLeft = Offset(16f, 4f),
-                size = Size((w - 32f).coerceAtLeast(0f), 4f),
-                cornerRadius = CornerRadius(4f, 4f)
-            )
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "🇮🇳 3D ANDROID CLOCK",
-                    color = Color(0xFFF5B041),
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 0.8.sp
-                )
-                Text(
-                    dateText,
-                    color = TextSecondary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom
-            ) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        text = digitalTime,
-                        color = Color.White,
-                        fontSize = 28.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 1.5.sp
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .padding(bottom = 4.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(accentColor.copy(alpha = 0.20f))
-                            .border(1.dp, accentColor.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 7.dp, vertical = 2.dp)
-                    ) {
-                        Text(amPmLabel, color = accentColor, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
-                    }
-                }
-
-                Column(horizontalAlignment = Alignment.End) {
-                    Text("UPDATE RELEASED", color = TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    Text(
-                        text = updateReleasedTime.ifBlank { "Live Now • IST" },
-                        color = Color(0xFF5DADE2),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun Mandatory3DWaterSphereHero(
-    versionLabel: String,
-    accentColor: Color = Color(0xFF2ECC71)
-) {
-    val infiniteTransition = rememberInfiniteTransition(label = "mand3DSphere")
-    val wavePhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(1800, easing = LinearEasing)),
-        label = "mandWavePhase"
-    )
-    val bobOffset by infiniteTransition.animateFloat(
-        initialValue = -7f,
-        targetValue = 7f,
-        animationSpec = infiniteRepeatable(tween(1700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "mandBob"
-    )
-
-    Box(
-        modifier = Modifier
-            .offset(y = bobOffset.dp)
-            .size(124.dp)
-            .shadow(22.dp, CircleShape, spotColor = accentColor)
-            .clip(CircleShape)
-            .background(Color(0xFF0C1320))
-            .border(2.dp, Brush.verticalGradient(listOf(Color(0xFFF5B041), accentColor)), CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            val waterTop = h * 0.46f
-
-            val backWave = Path().apply {
-                moveTo(0f, h)
-                for (i in 0..28) {
-                    val x = (i / 28f) * w
-                    val y = waterTop + sin((x / w) * 2.2f * PI + wavePhase + 1.4f).toFloat() * 7f
-                    lineTo(x, y)
-                }
-                lineTo(w, h)
-                close()
-            }
-            drawPath(backWave, color = Color(0xFFF5B041).copy(alpha = 0.28f))
-
-            val frontWave = Path().apply {
-                moveTo(0f, h)
-                for (i in 0..28) {
-                    val x = (i / 28f) * w
-                    val y = waterTop + 5f + sin((x / w) * 2.2f * PI + wavePhase).toFloat() * 6.5f
-                    lineTo(x, y)
-                }
-                lineTo(w, h)
-                close()
-            }
-            drawPath(
-                frontWave,
-                brush = Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.65f), accentColor.copy(alpha = 0.25f)))
-            )
-
-            // 3D Glossy Droplet Highlight
-            drawCircle(
-                brush = Brush.radialGradient(listOf(Color.White.copy(alpha = 0.48f), Color.Transparent)),
-                radius = w * 0.21f,
-                center = Offset(w * 0.33f, h * 0.26f)
-            )
-        }
-
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("⬇", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black)
-            Text(versionLabel, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-        }
-    }
-}
-
-@Composable
-fun Android3DDigitalClockCard(
-    baseServerEpochMs: Long,
-    baseElapsedRealtimeMs: Long,
-    updateReleasedTime: String,
-    accentColor: Color = Color(0xFF2ECC71)
-) {
-    var digitalTime by remember { mutableStateOf("--:--:--") }
-    var amPmLabel by remember { mutableStateOf("IST") }
-    var dateText by remember { mutableStateOf("Syncing IST...") }
-
-    LaunchedEffect(baseServerEpochMs, baseElapsedRealtimeMs) {
-        val zone = java.time.ZoneId.of("Asia/Kolkata")
-        val digFmt = java.time.format.DateTimeFormatter.ofPattern("hh:mm:ss", java.util.Locale.ENGLISH)
-        val periodFmt = java.time.format.DateTimeFormatter.ofPattern("a", java.util.Locale.ENGLISH)
-        val dayFmt = java.time.format.DateTimeFormatter.ofPattern("EEE, dd MMM yyyy", java.util.Locale.ENGLISH)
-        while (true) {
-            val trustedEpoch = if (baseServerEpochMs > 0L) {
-                baseServerEpochMs + (android.os.SystemClock.elapsedRealtime() - baseElapsedRealtimeMs)
-            } else {
-                System.currentTimeMillis()
-            }
-            val zdt = java.time.Instant.ofEpochMilli(trustedEpoch).atZone(zone)
-            digitalTime = zdt.format(digFmt)
-            amPmLabel = "${zdt.format(periodFmt)} • IST"
-            dateText = zdt.format(dayFmt)
-            kotlinx.coroutines.delay(1000L)
-        }
-    }
-
-    val infiniteTransition = rememberInfiniteTransition(label = "dig3DClockWave")
-    val wavePhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(2100, easing = LinearEasing)),
-        label = "dig3DPhase"
-    )
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(14.dp, RoundedCornerShape(20.dp), spotColor = accentColor)
-            .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF0B111C))
-            .border(
-                1.3.dp,
-                Brush.horizontalGradient(listOf(Color(0xFFFF9933), accentColor, Color(0xFFF5B041))),
-                RoundedCornerShape(20.dp)
-            )
-    ) {
-        Canvas(modifier = Modifier.matchParentSize()) {
-            val w = size.width
-            val h = size.height
-            val waterY = h * 0.64f
-            val wavePath = Path().apply {
-                moveTo(0f, h)
-                for (i in 0..32) {
-                    val x = (i / 32f) * w
-                    val y = waterY + sin((x / w) * 2.4f * PI + wavePhase).toFloat() * 5f
-                    lineTo(x, y)
-                }
-                lineTo(w, h)
-                close()
-            }
-            drawPath(
-                wavePath,
-                brush = Brush.horizontalGradient(
-                    listOf(accentColor.copy(alpha = 0.16f), Color(0xFFF5B041).copy(alpha = 0.14f))
-                )
-            )
-            // 3D Top Gloss Highlight
-            drawRoundRect(
-                brush = Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.Transparent)),
-                topLeft = Offset(16f, 4f),
-                size = Size((w - 32f).coerceAtLeast(0f), 4f),
-                cornerRadius = CornerRadius(4f, 4f)
-            )
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "🇮🇳 3D ANDROID CLOCK",
-                    color = Color(0xFFF5B041),
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 0.8.sp
-                )
-                Text(
-                    dateText,
-                    color = TextSecondary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom
-            ) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        text = digitalTime,
-                        color = Color.White,
-                        fontSize = 28.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 1.5.sp
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .padding(bottom = 4.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(accentColor.copy(alpha = 0.20f))
-                            .border(1.dp, accentColor.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 7.dp, vertical = 2.dp)
-                    ) {
-                        Text(amPmLabel, color = accentColor, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
-                    }
-                }
-
-                Column(horizontalAlignment = Alignment.End) {
-                    Text("UPDATE RELEASED", color = TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    Text(
-                        text = updateReleasedTime.ifBlank { "Live Now • IST" },
-                        color = Color(0xFF5DADE2),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun Mandatory3DWaterSphereHero(
-    versionLabel: String,
-    accentColor: Color = Color(0xFF2ECC71)
-) {
-    val infiniteTransition = rememberInfiniteTransition(label = "mand3DSphere")
-    val wavePhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(1800, easing = LinearEasing)),
-        label = "mandWavePhase"
-    )
-    val bobOffset by infiniteTransition.animateFloat(
-        initialValue = -7f,
-        targetValue = 7f,
-        animationSpec = infiniteRepeatable(tween(1700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "mandBob"
-    )
-
-    Box(
-        modifier = Modifier
-            .offset(y = bobOffset.dp)
-            .size(124.dp)
-            .shadow(22.dp, CircleShape, spotColor = accentColor)
-            .clip(CircleShape)
-            .background(Color(0xFF0C1320))
-            .border(2.dp, Brush.verticalGradient(listOf(Color(0xFFF5B041), accentColor)), CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            val waterTop = h * 0.46f
-
-            val backWave = Path().apply {
-                moveTo(0f, h)
-                for (i in 0..28) {
-                    val x = (i / 28f) * w
-                    val y = waterTop + sin((x / w) * 2.2f * PI + wavePhase + 1.4f).toFloat() * 7f
-                    lineTo(x, y)
-                }
-                lineTo(w, h)
-                close()
-            }
-            drawPath(backWave, color = Color(0xFFF5B041).copy(alpha = 0.28f))
-
-            val frontWave = Path().apply {
-                moveTo(0f, h)
-                for (i in 0..28) {
-                    val x = (i / 28f) * w
-                    val y = waterTop + 5f + sin((x / w) * 2.2f * PI + wavePhase).toFloat() * 6.5f
-                    lineTo(x, y)
-                }
-                lineTo(w, h)
-                close()
-            }
-            drawPath(
-                frontWave,
-                brush = Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.65f), accentColor.copy(alpha = 0.25f)))
-            )
-
-            // 3D Glossy Droplet Highlight
-            drawCircle(
-                brush = Brush.radialGradient(listOf(Color.White.copy(alpha = 0.48f), Color.Transparent)),
-                radius = w * 0.21f,
-                center = Offset(w * 0.33f, h * 0.26f)
-            )
-        }
-
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("⬇", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black)
-            Text(versionLabel, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-        }
-    }
-}
-
-@Composable
-fun Broadcast3DBubblePhysicsCard(
-    message: String,
-    accentColor: Color = Color(0xFFF5B041),
-    onOpenPopup: (() -> Unit)? = null
-) {
-    val infiniteTransition = rememberInfiniteTransition(label = "bcast3DBubblePhys")
-    val phase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing)),
-        label = "bcastBubblePhase"
-    )
-    val verticalPulse by infiniteTransition.animateFloat(
-        initialValue = -6f,
-        targetValue = 6f,
-        animationSpec = infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "bcastUpDownPulse"
-    )
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .offset(y = verticalPulse.dp)
-            .shadow(16.dp, RoundedCornerShape(20.dp), spotColor = accentColor)
-            .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF0E1523))
-            .border(
-                1.3.dp,
-                Brush.horizontalGradient(listOf(accentColor, Color(0xFF2ECC71), accentColor)),
-                RoundedCornerShape(20.dp)
-            )
-            .clickable(enabled = onOpenPopup != null) { onOpenPopup?.invoke() }
-    ) {
-        Canvas(modifier = Modifier.matchParentSize()) {
-            val w = size.width
-            val h = size.height
-            val baseWaterY = h * 0.62f
-
-            val wave = Path().apply {
-                moveTo(0f, h)
-                for (i in 0..32) {
-                    val x = (i / 32f) * w
-                    val y = baseWaterY + sin((x / w) * 2.4f * PI + phase).toFloat() * 5f
-                    lineTo(x, y)
-                }
-                lineTo(w, h)
-                close()
-            }
-            drawPath(wave, color = accentColor.copy(alpha = 0.16f))
-
-            // 3D Bubbles moving up and down with sinusoidal buoyancy
-            val bubbles = listOf(
-                Triple(0.14f, 6f, 1.0f),
-                Triple(0.36f, 8.5f, 2.2f),
-                Triple(0.62f, 5.5f, 3.6f),
-                Triple(0.84f, 7.5f, 4.8f)
-            )
-            bubbles.forEach { (xf, r, offsetSeed) ->
-                val bx = w * xf
-                val normOsc = ((sin((phase + offsetSeed).toDouble()) + 1.0) * 0.5).toFloat()
-                val by = (h * 0.84f) - normOsc * (h * 0.66f)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.55f),
-                            accentColor.copy(alpha = 0.42f),
-                            Color(0xFF2ECC71).copy(alpha = 0.12f)
-                        ),
-                        center = Offset(bx - r * 0.25f, by - r * 0.25f),
-                        radius = r * 1.3f
-                    ),
-                    radius = r,
-                    center = Offset(bx, by)
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .shadow(8.dp, CircleShape, spotColor = accentColor)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(listOf(Color.White.copy(alpha = 0.35f), accentColor.copy(alpha = 0.28f)))
-                    )
-                    .border(1.dp, accentColor.copy(alpha = 0.8f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Default.Campaign, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    "LIVE BROADCAST • 3D BUBBLE STREAM",
-                    color = accentColor,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 0.7.sp
-                )
-                Text(
-                    message,
-                    color = TextPrimary,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
         }
     }
 }
