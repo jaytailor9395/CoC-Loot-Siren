@@ -4,6 +4,7 @@ import android.app.*
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.hardware.camera2.CameraManager
@@ -15,6 +16,7 @@ import android.media.projection.MediaProjectionManager
 import android.os.*
 import android.speech.tts.TextToSpeech
 import androidx.core.app.NotificationCompat
+import com.coc.lootsiren.MainActivity
 import com.coc.lootsiren.data.LootConfig
 import com.coc.lootsiren.data.LootHistoryStore
 import com.coc.lootsiren.data.PrefsManager
@@ -31,6 +33,7 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
     companion object {
         const val ACTION_START = "ACTION_START"
         const val ACTION_STOP = "ACTION_STOP"
+        const val ACTION_SHOW_HUD = "ACTION_SHOW_HUD"
         const val EXTRA_RESULT_CODE = "RESULT_CODE"
         const val EXTRA_DATA = "DATA"
         var isRunning = false
@@ -45,6 +48,8 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
     private var config = LootConfig()
     private var isPaused = false
     private var consecutiveHits = 0
+    private var lastWidth = 0
+    private var lastHeight = 0
 
     private var mediaProjection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
@@ -87,6 +92,14 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Re-bind VirtualDisplay when switching Portrait -> Landscape (CoC)
+        rebuildVirtualDisplayIfSizeChanged()
+        hud.destroyAll()
+        hud.showBubble()
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             stopSelf()
@@ -95,6 +108,10 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
 
         startForegroundNotification()
         hud.showBubble()
+
+        if (intent?.action == ACTION_SHOW_HUD) {
+            return START_STICKY
+        }
 
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED) ?: Activity.RESULT_CANCELED
         val data: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -118,10 +135,25 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
         nm.createNotificationChannel(
             NotificationChannel(channelId, "CoC Live Loot Scanner", NotificationManager.IMPORTANCE_LOW)
         )
+
+        val showHudIntent = PendingIntent.getService(
+            this, 1,
+            Intent(this, LootScannerService::class.java).apply { action = ACTION_SHOW_HUD },
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        val openAppIntent = PendingIntent.getActivity(
+            this, 2,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+
         val notif = NotificationCompat.Builder(this, channelId)
-            .setContentTitle("CoC Loot Siren Active")
-            .setContentText("Scanning live loot via Floating HUD")
+            .setContentTitle("🎯 CoC Loot Siren Active")
+            .setContentText("Tap 'Show Overlay' if floating icon is hidden")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentIntent(openAppIntent)
+            .addAction(android.R.drawable.ic_menu_view, "Show Overlay", showHudIntent)
+            .setOngoing(true)
             .build()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -134,18 +166,27 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
     private fun setupScreenCapture(resultCode: Int, data: Intent) {
         val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         mediaProjection = mpm.getMediaProjection(resultCode, data)
+        rebuildVirtualDisplayIfSizeChanged()
+    }
 
+    private fun rebuildVirtualDisplayIfSizeChanged() {
+        val mp = mediaProjection ?: return
         val metrics = resources.displayMetrics
         val width = metrics.widthPixels
         val height = metrics.heightPixels
-        val density = metrics.densityDpi
+        if (width == lastWidth && height == lastHeight && virtualDisplay != null) return
+
+        lastWidth = width
+        lastHeight = height
+        virtualDisplay?.release()
+        imageReader?.close()
 
         imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
-        virtualDisplay = mediaProjection?.createVirtualDisplay(
+        virtualDisplay = mp.createVirtualDisplay(
             "CoCLootCapture",
             width,
             height,
-            density,
+            metrics.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
             imageReader?.surface,
             null,
@@ -158,6 +199,11 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
             while (isActive) {
                 delay(config.scanIntervalMs)
                 if (isPaused) continue
+
+                withContext(Dispatchers.Main) {
+                    rebuildVirtualDisplayIfSizeChanged()
+                    hud.showBubble()
+                }
 
                 val frame = captureCroppedFrame() ?: continue
                 val loot = ocrEngine.analyzeBitmap(frame)

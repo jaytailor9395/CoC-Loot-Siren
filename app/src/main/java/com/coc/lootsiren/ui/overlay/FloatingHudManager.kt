@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.view.*
 import android.widget.*
 import com.coc.lootsiren.data.LootConfig
@@ -35,6 +36,19 @@ class FloatingHudManager(
     private var bubbleIcon: TextView? = null
     private var currentConfig = LootConfig()
 
+    private fun baseOverlayFlags(): Int =
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+        WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+        WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+
+    private fun applyCutoutMode(params: WindowManager.LayoutParams) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            params.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+    }
+
     fun updateConfig(config: LootConfig) {
         currentConfig = config
         targetSummaryText?.text =
@@ -54,12 +68,13 @@ class FloatingHudManager(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            baseOverlayFlags(),
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.END
-            x = 24
-            y = 180
+            x = 40
+            y = 140
+            applyCutoutMode(this)
         }
 
         val btn = TextView(context).apply {
@@ -67,27 +82,22 @@ class FloatingHudManager(
             textSize = 22f
             gravity = Gravity.CENTER
             setPadding(28, 22, 28, 22)
+            elevation = 20f
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#E6151B26"))
-                setStroke(5, Color.parseColor("#F5B041"))
+                setColor(Color.parseColor("#F0151B26"))
+                setStroke(6, Color.parseColor("#F5B041"))
             }
         }
         bubbleIcon = btn
 
-        var initX = 0
-        var initY = 0
-        var touchX = 0f
-        var touchY = 0f
-        var moved = false
+        var initX = 0; var initY = 0; var touchX = 0f; var touchY = 0f; var moved = false
 
         btn.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    initX = params.x
-                    initY = params.y
-                    touchX = event.rawX
-                    touchY = event.rawY
+                    initX = params.x; initY = params.y
+                    touchX = event.rawX; touchY = event.rawY
                     moved = false
                     true
                 }
@@ -95,8 +105,8 @@ class FloatingHudManager(
                     val dx = (touchX - event.rawX).toInt()
                     val dy = (event.rawY - touchY).toInt()
                     if (kotlin.math.abs(dx) > 10 || kotlin.math.abs(dy) > 10) moved = true
-                    params.x = initX + dx
-                    params.y = initY + dy
+                    params.x = (initX + dx).coerceAtLeast(0)
+                    params.y = (initY + dy).coerceAtLeast(0)
                     wm.updateViewLayout(btn, params)
                     true
                 }
@@ -123,19 +133,21 @@ class FloatingHudManager(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            baseOverlayFlags(),
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.CENTER
+            applyCutoutMode(this)
         }
 
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(36, 32, 36, 32)
+            elevation = 24f
             background = GradientDrawable().apply {
                 cornerRadius = 36f
-                setColor(Color.parseColor("#F2151B26"))
-                setStroke(4, Color.parseColor("#F5B041"))
+                setColor(Color.parseColor("#F5151B26"))
+                setStroke(5, Color.parseColor("#F5B041"))
             }
         }
 
@@ -147,7 +159,7 @@ class FloatingHudManager(
         }
 
         val liveTv = TextView(context).apply {
-            text = "Live: Waiting for base..."
+            text = "Live: Scanning screen..."
             setTextColor(Color.WHITE)
             textSize = 13f
         }
@@ -161,7 +173,6 @@ class FloatingHudManager(
         }
         targetSummaryText = targetTv
 
-        // Quick +/- 1L Gold & Elixir row
         val stepRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         val btnMinus = makeHudButton("-1L G/E", "#2C3E50") {
             scope.launch {
@@ -178,7 +189,6 @@ class FloatingHudManager(
         stepRow.addView(btnMinus)
         stepRow.addView(btnPlus)
 
-        // Action row: Pause, Crop Box, Close
         val actionRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, 14, 0, 0)
@@ -216,31 +226,33 @@ class FloatingHudManager(
         val screenH = metrics.heightPixels
 
         val params = WindowManager.LayoutParams(
-            (screenW * currentConfig.cropW).toInt(),
-            (screenH * currentConfig.cropH).toInt(),
+            (screenW * currentConfig.cropW).toInt().coerceAtLeast(180),
+            (screenH * currentConfig.cropH).toInt().coerceAtLeast(140),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            baseOverlayFlags(),
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = (screenW * currentConfig.cropX).toInt()
             y = (screenH * currentConfig.cropY).toInt()
+            applyCutoutMode(this)
         }
 
         val box = FrameLayout(context).apply {
+            elevation = 25f
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#332ECC71"))
+                setColor(Color.parseColor("#442ECC71"))
                 setStroke(6, Color.parseColor("#2ECC71"))
             }
         }
 
         val label = TextView(context).apply {
-            text = "Drag Box Over Loot\n[Tap SAVE]"
+            text = "Drag Over Loot\n[TAP SAVE]"
             setTextColor(Color.WHITE)
             textSize = 11f
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#AA000000"))
-            setPadding(10, 6, 10, 6)
+            setBackgroundColor(Color.parseColor("#CC000000"))
+            setPadding(12, 8, 12, 8)
         }
         box.addView(label, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
 
@@ -250,7 +262,7 @@ class FloatingHudManager(
             textSize = 16f
             gravity = Gravity.CENTER
             setBackgroundColor(Color.parseColor("#2ECC71"))
-            setPadding(16, 8, 16, 8)
+            setPadding(18, 10, 18, 10)
         }
         box.addView(resizeHandle, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END))
 
@@ -306,15 +318,16 @@ class FloatingHudManager(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            baseOverlayFlags(),
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP
-            y = 40
+            y = 30
+            applyCutoutMode(this)
         }
 
         val banner = Button(context).apply {
-            text = "🚨 JACKPOT LOOT FOUND! G: ${AppUtils.formatCompact(loot.gold)} | E: ${AppUtils.formatCompact(loot.elixir)}  [TAP TO STOP SIREN]"
+            text = "🚨 JACKPOT LOOT! G: ${AppUtils.formatCompact(loot.gold)} | E: ${AppUtils.formatCompact(loot.elixir)} [TAP TO STOP]"
             setTextColor(Color.WHITE)
             textSize = 14f
             setPadding(24, 28, 24, 28)
