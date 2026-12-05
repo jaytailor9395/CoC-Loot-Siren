@@ -110,7 +110,7 @@ fun AboutLegalScreen(
             // 2. VERSION CHANGELOG HISTORY
             SectionCard(title = "Version Changelog", icon = Icons.Default.History) {
                 ChangelogVersionEntry(
-                    version = "v1.2 (Latest Build)",
+                    version = "v1.3 (Latest Build)",
                     date = "05 Dec 2026",
                     changes = "• 3D Real-Physics Liquid Water Loot Sliders (2L–10L+) & Switches\n• Anti-Game-Booster System Overlay Shield\n• Working Notification Bar Controls & Persistent Stats\n• Maintenance History & Mandatory Post-Maintenance Tour"
                 )
