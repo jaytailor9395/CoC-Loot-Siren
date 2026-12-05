@@ -31,18 +31,30 @@ class LootOcrEngine {
         return try {
             val image = InputImage.fromBitmap(bitmap, 0)
             val result = processImage(image)
-            val lines = mutableListOf<Int>()
+            val extracted = mutableListOf<Int>()
+
             for (block in result.textBlocks) {
                 for (line in block.lines) {
-                    val num = cleanDigits(line.text)
-                    if (num >= 100) lines.add(num)
+                    val tokens = line.text.split(Regex("\\s+"))
+                    for (tok in tokens) {
+                        val parsed = parseLootToken(tok)
+                        if (parsed >= 100) extracted.add(parsed)
+                    }
+                    val fullLineParsed = parseLootToken(line.text)
+                    if (fullLineParsed >= 100 && fullLineParsed !in extracted) {
+                        extracted.add(fullLineParsed)
+                    }
                 }
             }
 
-            // Gold & Elixir are typically the top 2 numbers (or largest 2 numbers)
-            val gold = lines.getOrElse(0) { 0 }
-            val elixir = lines.getOrElse(1) { 0 }
-            val dark = if (lines.size >= 3 && lines[2] < 40000) lines[2] else 0
+            val mainResources = extracted.filter { it >= 10_000 }.sortedDescending()
+            val darkCandidates = extracted.filter { it in 200..49_999 }.sortedDescending()
+
+            val gold = mainResources.getOrElse(0) { 0 }
+            val elixir = mainResources.getOrElse(1) {
+                if (mainResources.isNotEmpty()) mainResources[0] else 0
+            }
+            val dark = darkCandidates.firstOrNull { it != gold && it != elixir } ?: 0
 
             ParsedLoot(
                 gold = gold,
@@ -51,20 +63,45 @@ class LootOcrEngine {
                 trophies = 0,
                 rawText = result.text.replace("\n", " | ")
             )
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             ParsedLoot()
         }
     }
 
-    private fun cleanDigits(raw: String): Int {
-        val normalized = raw
-            .replace("O", "0", ignoreCase = true)
+    private fun parseLootToken(raw: String): Int {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return 0
+
+        val lower = trimmed.lowercase()
+        val hasMillion = lower.endsWith("m") || lower.contains("m ")
+        val hasThousand = lower.endsWith("k") || lower.contains("k ")
+
+        val cleaned = lower
             .replace("o", "0")
-            .replace("I", "1")
+            .replace("i", "1")
             .replace("l", "1")
-            .replace("S", "5")
-            .replace("B", "8")
-            .replace(Regex("[^0-9]"), "")
-        return normalized.toIntOrNull() ?: 0
+            .replace("s", "5")
+            .replace("b", "8")
+            .replace(",", "")
+            .replace(" ", "")
+            .replace("k", "")
+            .replace("m", "")
+            .replace(Regex("[^0-9.]"), "")
+
+        if (cleaned.isEmpty()) return 0
+
+        return try {
+            if (hasMillion) {
+                val v = cleaned.toDoubleOrNull() ?: 0.0
+                (v * 1_000_000.0).toInt()
+            } else if (hasThousand) {
+                val v = cleaned.toDoubleOrNull() ?: 0.0
+                (v * 1_000.0).toInt()
+            } else {
+                cleaned.replace(".", "").toIntOrNull() ?: 0
+            }
+        } catch (_: Exception) {
+            0
+        }
     }
 }
