@@ -10,6 +10,7 @@ val Context.dataStore by preferencesDataStore(name = "coc_loot_prefs")
 
 data class LootConfig(
     val onboardingDone: Boolean = false,
+    val lastSeenMaintenanceId: String = "",
     val minGold: Int = 800000,
     val minElixir: Int = 800000,
     val minDark: Int = 6000,
@@ -38,6 +39,7 @@ data class LootConfig(
 class PrefsManager(private val context: Context) {
     companion object {
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
+        val LAST_MAINT_ID = stringPreferencesKey("last_maint_id")
         val MIN_GOLD = intPreferencesKey("min_gold")
         val MIN_ELIXIR = intPreferencesKey("min_elixir")
         val MIN_DARK = intPreferencesKey("min_dark")
@@ -64,6 +66,7 @@ class PrefsManager(private val context: Context) {
     val configFlow: Flow<LootConfig> = context.dataStore.data.map { p ->
         LootConfig(
             onboardingDone = p[ONBOARDING_DONE] ?: false,
+            lastSeenMaintenanceId = p[LAST_MAINT_ID] ?: "",
             minGold = p[MIN_GOLD] ?: 800000,
             minElixir = p[MIN_ELIXIR] ?: 800000,
             minDark = p[MIN_DARK] ?: 6000,
@@ -88,6 +91,7 @@ class PrefsManager(private val context: Context) {
         )
     }
 
+    suspend fun setLastSeenMaintenanceId(id: String) { context.dataStore.edit { it[LAST_MAINT_ID] = id } }
     suspend fun setOnboardingDone(done: Boolean) {
         context.dataStore.edit { it[ONBOARDING_DONE] = done }
     }

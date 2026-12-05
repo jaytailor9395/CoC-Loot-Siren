@@ -3,6 +3,7 @@ package com.coc.lootsiren.utils
 import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -16,10 +17,18 @@ import java.util.TimeZone
 data class RemoteServerState(
     val isReachable: Boolean = true,
     val maintenanceActive: Boolean = false,
+    val maintenanceBadge: String = "🔧 SERVER MAINTENANCE",
     val maintenanceTitle: String = "Server Maintenance",
     val maintenanceMessage: String = "App is currently under scheduled maintenance.",
+    val startTimeEpochMs: Long = 0L,
     val endTimeEpochMs: Long = 0L,
     val endTimeIstFormatted: String = "",
+    val maintenanceFixes: List<String> = emptyList(),
+    val adminBypassPin: String = "9395",
+    val postMaintenanceId: String = "",
+    val postMaintenanceTitle: String = "What's New After Maintenance",
+    val postMaintenanceChanges: List<String> = emptyList(),
+    val forceTourTab: Int = 0,
     val baseServerEpochMs: Long = 0L,
     val baseElapsedRealtimeMs: Long = 0L,
     val forceUpdateRequired: Boolean = false,
@@ -39,6 +48,14 @@ data class RemoteServerState(
         if (endTimeEpochMs <= 0L) return 0L
         return ((endTimeEpochMs - currentTrustedServerEpochMs()) / 1000L).coerceAtLeast(0L)
     }
+
+    fun progressFraction(): Float {
+        if (startTimeEpochMs <= 0L || endTimeEpochMs <= startTimeEpochMs) return 0.5f
+        val now = currentTrustedServerEpochMs()
+        val total = (endTimeEpochMs - startTimeEpochMs).toFloat()
+        val done = (now - startTimeEpochMs).toFloat()
+        return (done / total).coerceIn(0.05f, 0.99f)
+    }
 }
 
 object RemoteControlManager {
@@ -54,7 +71,6 @@ object RemoteControlManager {
                 defaultUseCaches = false
                 setRequestProperty("Cache-Control", "no-cache, no-store, must-revalidate, max-age=0")
                 setRequestProperty("Pragma", "no-cache")
-                setRequestProperty("Expires", "0")
                 connectTimeout = 4000
                 readTimeout = 4000
             }
@@ -70,27 +86,29 @@ object RemoteControlManager {
             val body = conn.inputStream.bufferedReader().use { it.readText() }
             val json = JSONObject(body)
 
-            val maintActive = json.optBoolean("maintenance_active", false)
-            val maintTitle = json.optString("maintenance_title", "Scheduled Maintenance")
-            val maintMsg = json.optString("maintenance_message", "App is temporarily offline for maintenance.")
-            val endIso = json.optString("end_time_ist", "")
+            val (startEpoch, _) = parseIstIsoTime(json.optString("start_time_ist", ""))
+            val (endEpoch, istLabel) = parseIstIsoTime(json.optString("end_time_ist", ""))
             val minVer = json.optString("min_supported_version", "1.0")
-            val banner = json.optString("announcement_banner", "")
-
-            val (endEpoch, istLabel) = parseIstIsoTime(endIso)
-            val forceUpdate = isVersionOlder(AppUpdater.CURRENT_VERSION, minVer)
 
             RemoteServerState(
                 isReachable = true,
-                maintenanceActive = maintActive,
-                maintenanceTitle = maintTitle,
-                maintenanceMessage = maintMsg,
+                maintenanceActive = json.optBoolean("maintenance_active", false),
+                maintenanceBadge = json.optString("maintenance_badge", "🔧 SERVER UPGRADE"),
+                maintenanceTitle = json.optString("maintenance_title", "Scheduled Maintenance"),
+                maintenanceMessage = json.optString("maintenance_message", "App is temporarily offline for maintenance."),
+                startTimeEpochMs = startEpoch,
                 endTimeEpochMs = endEpoch,
                 endTimeIstFormatted = istLabel,
+                maintenanceFixes = jsonArrayToList(json.optJSONArray("maintenance_fixes")),
+                adminBypassPin = json.optString("admin_bypass_pin", "9395"),
+                postMaintenanceId = json.optString("post_maintenance_id", ""),
+                postMaintenanceTitle = json.optString("post_maintenance_title", "Maintenance Complete! What's New"),
+                postMaintenanceChanges = jsonArrayToList(json.optJSONArray("post_maintenance_changes")),
+                forceTourTab = json.optInt("force_tour_tab", 0),
                 baseServerEpochMs = serverEpoch,
                 baseElapsedRealtimeMs = elapsedNow,
-                forceUpdateRequired = forceUpdate,
-                announcementBanner = banner,
+                forceUpdateRequired = isVersionOlder(AppUpdater.CURRENT_VERSION, minVer),
+                announcementBanner = json.optString("announcement_banner", ""),
                 remoteCropOverride = json.optBoolean("remote_crop_override", false),
                 cropX = json.optDouble("crop_x", 0.04).toFloat(),
                 cropY = json.optDouble("crop_y", 0.11).toFloat(),
@@ -100,6 +118,16 @@ object RemoteControlManager {
         } catch (_: Exception) {
             RemoteServerState(isReachable = false)
         }
+    }
+
+    private fun jsonArrayToList(arr: JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        val list = mutableListOf<String>()
+        for (i in 0 until arr.length()) {
+            val item = arr.optString(i)
+            if (item.isNotBlank()) list.add(item)
+        }
+        return list
     }
 
     private fun parseHttpDate(header: String?): Long? {

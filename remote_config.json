@@ -1,8 +1,24 @@
 {
-  "maintenance_active": true,
-  "maintenance_title": "Scheduled Server Maintenance",
-  "maintenance_message": "We are upgrading the LootSiren CoC optical detection servers. Please wait until maintenance completes.",
-  "end_time_ist": "2026-12-05T19:30:00+05:30",
+  "maintenance_active": false,
+  "maintenance_badge": "🔧 SERVER UPGRADE",
+  "maintenance_title": "Scheduled Server Upgrade",
+  "maintenance_message": "We are upgrading our optical radar detection rules and 120Hz HUD engine for the latest Clash of Clans update.",
+  "start_time_ist": "2026-12-05T17:00:00+05:30",
+  "end_time_ist": "2026-12-05T18:30:00+05:30",
+  "maintenance_fixes": [
+    "Calibrated TH17 Gold & Elixir OCR digits",
+    "Boosted 120Hz floating overlay smoothness",
+    "Faster siren trigger response time"
+  ],
+  "admin_bypass_pin": "9395",
+  "post_maintenance_id": "2026_12_05_v1",
+  "post_maintenance_title": "Maintenance Complete! What's New",
+  "post_maintenance_changes": [
+    "⚡ 120Hz Native Display Lock enabled for ultra-smooth HUD",
+    "🎯 Improved Clash of Clans landscape loot box accuracy",
+    "🚨 Zero-delay siren & TTS voice announcer synced"
+  ],
+  "force_tour_tab": 0,
   "min_supported_version": "1.0",
   "announcement_banner": "",
   "remote_crop_override": false,

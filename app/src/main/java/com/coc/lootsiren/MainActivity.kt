@@ -21,6 +21,7 @@ import com.coc.lootsiren.service.LootScannerService
 import com.coc.lootsiren.ui.dashboard.MainDashboardScreen
 import com.coc.lootsiren.ui.locks.ForceUpdateLockScreen
 import com.coc.lootsiren.ui.locks.MaintenanceLockScreen
+import com.coc.lootsiren.ui.locks.MandatoryPostMaintenanceTourDialog
 import com.coc.lootsiren.ui.locks.NoInternetLockScreen
 import com.coc.lootsiren.ui.onboarding.OnboardingContainer
 import com.coc.lootsiren.ui.theme.ClashGold
@@ -79,14 +80,14 @@ class MainActivity : ComponentActivity() {
 
                 var serverState by remember { mutableStateOf<RemoteServerState?>(null) }
                 var manualSync by remember { mutableIntStateOf(0) }
+                var adminBypassed by remember { mutableStateOf(false) }
 
-                // Real-time 5-second server sync loop + instant sync on onResume
                 LaunchedEffect(isOnline, resumeTrigger, manualSync) {
                     if (isOnline) {
                         while (isActive) {
                             val state = RemoteControlManager.fetchServerState()
                             serverState = state
-                            if (state.maintenanceActive || state.forceUpdateRequired) {
+                            if ((state.maintenanceActive && !adminBypassed) || state.forceUpdateRequired) {
                                 stopService(Intent(this@MainActivity, LootScannerService::class.java))
                             }
                             if (state.remoteCropOverride) {
@@ -123,14 +124,15 @@ class MainActivity : ComponentActivity() {
                             manualSync++
                         })
                     }
-                    serverState!!.maintenanceActive -> {
+                    serverState!!.maintenanceActive && !adminBypassed -> {
                         MaintenanceLockScreen(
                             serverState = serverState!!,
                             onRefreshStatus = {
                                 scope.launch {
                                     serverState = RemoteControlManager.fetchServerState()
                                 }
-                            }
+                            },
+                            onAdminBypassUnlocked = { adminBypassed = true }
                         )
                     }
                     serverState!!.forceUpdateRequired -> {
@@ -146,6 +148,22 @@ class MainActivity : ComponentActivity() {
                                 )
                             } else {
                                 MainDashboardScreen(prefs = prefs)
+
+                                // Compulsory Post-Maintenance Changelog & Guided Tour
+                                val newMaintId = serverState!!.postMaintenanceId
+                                if (!serverState!!.maintenanceActive &&
+                                    newMaintId.isNotBlank() &&
+                                    current.lastSeenMaintenanceId != newMaintId
+                                ) {
+                                    MandatoryPostMaintenanceTourDialog(
+                                        serverState = serverState!!,
+                                        onCompleteTourAndNavigate = {
+                                            scope.launch {
+                                                prefs.setLastSeenMaintenanceId(newMaintId)
+                                            }
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
