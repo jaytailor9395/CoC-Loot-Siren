@@ -80,7 +80,7 @@ fun MainDashboardScreen(prefs: PrefsManager) {
             context.startForegroundService(svcIntent)
 
             if (!AppUtils.isCoCRunningForeground(context)) {
-                val launched = AppUtils.launchCoCIfInstalled(context)
+                val launched = AppUtils.launchCoCOnly(context)
                 if (!launched) {
                     Toast.makeText(context, "Overlay active! Open Clash of Clans manually.", Toast.LENGTH_LONG).show()
                 }
