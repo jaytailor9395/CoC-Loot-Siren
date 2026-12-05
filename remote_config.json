@@ -1,5 +1,5 @@
 {
-  "maintenance_active": false,
+  "maintenance_active": true,
   "maintenance_title": "Scheduled Server Maintenance",
   "maintenance_message": "We are upgrading the LootSiren CoC optical detection servers. Please wait until maintenance completes.",
   "end_time_ist": "2026-12-05T18:00:00+05:30",
