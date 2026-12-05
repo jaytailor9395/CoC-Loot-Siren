@@ -522,7 +522,6 @@ fun LiquidWater3DActionButton(
 
 @Composable
 
-@Composable
 fun LiquidWaterDownloadProgressCard(
     progress: Float,
     percent: Int,
