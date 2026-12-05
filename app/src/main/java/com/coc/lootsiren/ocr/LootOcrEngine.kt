@@ -21,16 +21,16 @@ class LootOcrEngine {
         return try {
             val image = InputImage.fromBitmap(bitmap, 0)
             val result = recognizer.process(image).await()
-            val lines = result.textBlocks
+            val lines: List<Int> = result.textBlocks
                 .flatMap { it.lines }
                 .sortedBy { it.boundingBox?.top ?: 0 }
                 .map { cleanDigits(it.text) }
-                .filter { it > 0 }
+                .filter { value -> value > 0 }
 
             val gold = lines.getOrElse(0) { 0 }
             val elixir = lines.getOrElse(1) { 0 }
             val dark = if (lines.size >= 3 && lines[2] < 35000) lines[2] else 0
-            val trophies = lines.lastOrNull { it in 1..65 } ?: 0
+            val trophies = lines.lastOrNull { value: Int -> value in 1..65 } ?: 0
 
             ParsedLoot(
                 gold = gold,
