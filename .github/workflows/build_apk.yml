@@ -1,4 +1,4 @@
-name: Build Debug APK
+name: Build CoC Loot Siren APKs
 
 on:
   push:
@@ -18,10 +18,20 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - name: Build Debug APK
-        run: gradle assembleDebug
-      - name: Upload APK
+      - name: Generate Release Keystore
+        run: |
+          keytool -genkey -v -keystore release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias cocsiren -storepass cocsiren123 -keypass cocsiren123 -dname "CN=CoCLootSiren, OU=Dev, O=CoC, L=Surat, S=GJ, C=IN"
+      - name: Build Debug & Release APKs
+        run: |
+          gradle assembleDebug
+          gradle assembleRelease -Pandroid.injected.signing.store.file=$(pwd)/release.jks -Pandroid.injected.signing.store.password=cocsiren123 -Pandroid.injected.signing.key.alias=cocsiren -Pandroid.injected.signing.key.password=cocsiren123
+      - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
           name: CoC-Loot-Siren-Debug
           path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Upload Signed Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: CoC-Loot-Siren-Release
+          path: app/build/outputs/apk/release/app-release.apk
