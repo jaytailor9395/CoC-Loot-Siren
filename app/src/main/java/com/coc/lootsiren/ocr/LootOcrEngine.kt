@@ -2,9 +2,12 @@ package com.coc.lootsiren.ocr
 
 import android.graphics.Bitmap
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 data class ParsedLoot(
     val gold: Int = 0,
@@ -17,20 +20,29 @@ data class ParsedLoot(
 class LootOcrEngine {
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 
+    private suspend fun processImage(image: InputImage): Text =
+        suspendCancellableCoroutine { cont ->
+            recognizer.process(image)
+                .addOnSuccessListener { result -> cont.resume(result) }
+                .addOnFailureListener { e -> cont.resumeWithException(e) }
+        }
+
     suspend fun analyzeBitmap(bitmap: Bitmap): ParsedLoot {
         return try {
             val image = InputImage.fromBitmap(bitmap, 0)
-            val result = recognizer.process(image).await()
-            val lines: List<Int> = result.textBlocks
-                .flatMap { it.lines }
-                .sortedBy { it.boundingBox?.top ?: 0 }
-                .map { cleanDigits(it.text) }
-                .filter { value -> value > 0 }
+            val result = processImage(image)
+            val lines = mutableListOf<Int>()
+            for (block in result.textBlocks) {
+                for (line in block.lines) {
+                    val num = cleanDigits(line.text)
+                    if (num > 0) lines.add(num)
+                }
+            }
 
             val gold = lines.getOrElse(0) { 0 }
             val elixir = lines.getOrElse(1) { 0 }
             val dark = if (lines.size >= 3 && lines[2] < 35000) lines[2] else 0
-            val trophies = lines.lastOrNull { value: Int -> value in 1..65 } ?: 0
+            val trophies = lines.lastOrNull { it in 1..65 } ?: 0
 
             ParsedLoot(
                 gold = gold,

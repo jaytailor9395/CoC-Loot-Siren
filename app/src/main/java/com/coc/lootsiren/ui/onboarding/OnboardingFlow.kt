@@ -1,3 +1,4 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package com.coc.lootsiren.ui.onboarding
 
 import android.Manifest
