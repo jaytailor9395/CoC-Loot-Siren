@@ -37,8 +37,6 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
-    private var resumeTrigger by mutableIntStateOf(0)
-
     private fun enableMax120HzRefreshRate() {
         try {
             window.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
@@ -62,7 +60,6 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         enableMax120HzRefreshRate()
-        resumeTrigger++
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,11 +67,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableMax120HzRefreshRate()
 
-        val prefs = PrefsManager(this)
+        val prefs = PrefsManager(applicationContext)
 
         setContent {
             CoCLootSirenTheme {
-                val isOnline by AppUtils.observeInternetFlow(this).collectAsState(initial = AppUtils.isOnlineNow(this))
+                val isOnline by AppUtils.observeInternetFlow(applicationContext).collectAsState(initial = AppUtils.isOnlineNow(applicationContext))
                 val config by prefs.configFlow.collectAsState(initial = null)
                 val scope = rememberCoroutineScope()
 
@@ -82,11 +79,14 @@ class MainActivity : ComponentActivity() {
                 var manualSync by remember { mutableIntStateOf(0) }
                 var adminBypassed by remember { mutableStateOf(false) }
 
-                LaunchedEffect(isOnline, resumeTrigger, manualSync) {
+                // Continuous non-blocking sync loop (Never resets UI when returning from Clash of Clans)
+                LaunchedEffect(isOnline, manualSync) {
                     if (isOnline) {
                         while (isActive) {
                             val state = RemoteControlManager.fetchServerState()
-                            serverState = state
+                            if (state.isReachable || serverState == null) {
+                                serverState = state
+                            }
                             if ((state.maintenanceActive && !adminBypassed) || state.forceUpdateRequired) {
                                 stopService(Intent(this@MainActivity, LootScannerService::class.java))
                             }
@@ -149,7 +149,6 @@ class MainActivity : ComponentActivity() {
                             } else {
                                 MainDashboardScreen(prefs = prefs)
 
-                                // Compulsory Post-Maintenance Changelog & Guided Tour
                                 val newMaintId = serverState!!.postMaintenanceId
                                 if (!serverState!!.maintenanceActive &&
                                     newMaintId.isNotBlank() &&

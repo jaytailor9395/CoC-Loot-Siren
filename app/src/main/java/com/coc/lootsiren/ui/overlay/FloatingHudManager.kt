@@ -5,7 +5,6 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
-import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -27,6 +26,7 @@ class FloatingHudManager(
     private val onStopSiren: () -> Unit,
     private val onStopService: () -> Unit
 ) {
+    private val appCtx = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(Dispatchers.Main)
 
@@ -39,28 +39,14 @@ class FloatingHudManager(
     private var targetSummaryText: TextView? = null
     private var bubbleIcon: TextView? = null
     private var currentConfig = LootConfig()
-    private var currentSavedX = 220
+    private var currentSavedX = 240
     private var currentSavedY = 24
 
-    private fun resolveOverlayContext(): Context {
-        val acc = LootAccessibilityOverlayService.instance
-        if (acc != null) return acc
-        return try {
-            val dm = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
-            val display = dm.getDisplay(Display.DEFAULT_DISPLAY)
-            if (display != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                context.createDisplayContext(display)
-                    .createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
-            } else {
-                context.applicationContext
-            }
-        } catch (_: Exception) {
-            context.applicationContext
-        }
-    }
+    private fun getActiveContext(): Context =
+        LootAccessibilityOverlayService.instance ?: appCtx
 
-    private fun resolveWindowManager(ctx: Context): WindowManager =
-        ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private fun getActiveWindowManager(): WindowManager =
+        getActiveContext().getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
     private fun resolveWindowType(): Int =
         if (LootAccessibilityOverlayService.instance != null) {
@@ -105,12 +91,11 @@ class FloatingHudManager(
     fun showBubble(forceRecreate: Boolean = false) {
         mainHandler.post {
             val useAcc = LootAccessibilityOverlayService.instance != null
-            if (!useAcc && !AppUtils.hasOverlayPermission(context)) return@post
+            if (!useAcc && !AppUtils.hasOverlayPermission(appCtx)) return@post
 
-            val overlayCtx = resolveOverlayContext()
-            val wm = resolveWindowManager(overlayCtx)
+            val wm = getActiveWindowManager()
+            val ctx = getActiveContext()
 
-            // Force recreate if detached by any Game Booster or orientation change
             if (forceRecreate || bubbleView?.isAttachedToWindow == false) {
                 removeViewSafe(bubbleView)
                 bubbleView = null
@@ -139,13 +124,13 @@ class FloatingHudManager(
                 applyCutoutMode(this)
             }
 
-            val btn = TextView(overlayCtx).apply {
+            val btn = TextView(ctx).apply {
                 text = "🎯 RADAR ON"
                 setTextColor(Color.parseColor("#F5B041"))
                 textSize = 13f
                 gravity = Gravity.CENTER
                 setPadding(28, 14, 28, 14)
-                elevation = 50f
+                elevation = 60f
                 alpha = currentConfig.bubbleAlpha
                 background = GradientDrawable().apply {
                     cornerRadius = 50f
@@ -194,8 +179,8 @@ class FloatingHudManager(
     }
 
     private fun toggleExpandedPanel() {
-        val overlayCtx = resolveOverlayContext()
-        val wm = resolveWindowManager(overlayCtx)
+        val wm = getActiveWindowManager()
+        val ctx = getActiveContext()
 
         if (panelView != null) {
             removeViewSafe(panelView)
@@ -214,10 +199,10 @@ class FloatingHudManager(
             applyCutoutMode(this)
         }
 
-        val container = LinearLayout(overlayCtx).apply {
+        val container = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(36, 32, 36, 32)
-            elevation = 55f
+            elevation = 65f
             background = GradientDrawable().apply {
                 cornerRadius = 36f
                 setColor(Color.parseColor("#F8151B26"))
@@ -225,21 +210,21 @@ class FloatingHudManager(
             }
         }
 
-        val title = TextView(overlayCtx).apply {
+        val title = TextView(ctx).apply {
             text = "⚔️ LootSiren CoC HUD"
             setTextColor(Color.parseColor("#F5B041"))
             textSize = 17f
             setPadding(0, 0, 0, 12)
         }
 
-        val liveTv = TextView(overlayCtx).apply {
+        val liveTv = TextView(ctx).apply {
             text = "Live: Scanning screen..."
             setTextColor(Color.WHITE)
             textSize = 13f
         }
         liveLootText = liveTv
 
-        val targetTv = TextView(overlayCtx).apply {
+        val targetTv = TextView(ctx).apply {
             text = "Target: G ${AppUtils.formatCompact(currentConfig.minGold)} | E ${AppUtils.formatCompact(currentConfig.minElixir)}"
             setTextColor(Color.parseColor("#A6ACAF"))
             textSize = 12f
@@ -247,15 +232,15 @@ class FloatingHudManager(
         }
         targetSummaryText = targetTv
 
-        val stepRow = LinearLayout(overlayCtx).apply { orientation = LinearLayout.HORIZONTAL }
-        val btnMinus = makeHudButton(overlayCtx, "-1L G/E", "#2C3E50") {
+        val stepRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        val btnMinus = makeHudButton(ctx, "-1L G/E", "#2C3E50") {
             scope.launch {
-                val g = (currentConfig.minGold - 100000).coerceAtLeast(100000)
-                val e = (currentConfig.minElixir - 100000).coerceAtLeast(100000)
+                val g = (currentConfig.minGold - 100000).coerceAtLeast(200000)
+                val e = (currentConfig.minElixir - 100000).coerceAtLeast(200000)
                 prefs.updateTargets(g, e, currentConfig.minDark, currentConfig.minTrophies, currentConfig.useOrLogic)
             }
         }
-        val btnPlus = makeHudButton(overlayCtx, "+1L G/E", "#2C3E50") {
+        val btnPlus = makeHudButton(ctx, "+1L G/E", "#2C3E50") {
             scope.launch {
                 prefs.updateTargets(currentConfig.minGold + 100000, currentConfig.minElixir + 100000, currentConfig.minDark, currentConfig.minTrophies, currentConfig.useOrLogic)
             }
@@ -263,19 +248,19 @@ class FloatingHudManager(
         stepRow.addView(btnMinus)
         stepRow.addView(btnPlus)
 
-        val actionRow = LinearLayout(overlayCtx).apply {
+        val actionRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, 14, 0, 0)
         }
-        val btnPause = makeHudButton(overlayCtx, "Pause/Play", "#D68910") {
+        val btnPause = makeHudButton(ctx, "Pause/Play", "#D68910") {
             val paused = onTogglePause()
             bubbleIcon?.text = if (paused) "⏸ PAUSED" else "🎯 RADAR ON"
         }
-        val btnCrop = makeHudButton(overlayCtx, "Set Crop Box", "#2980B9") {
+        val btnCrop = makeHudButton(ctx, "Set Crop Box", "#2980B9") {
             toggleExpandedPanel()
             showCropCalibrator()
         }
-        val btnExit = makeHudButton(overlayCtx, "Stop App", "#C0392B") {
+        val btnExit = makeHudButton(ctx, "Stop App", "#C0392B") {
             onStopService()
         }
         actionRow.addView(btnPause)
@@ -295,9 +280,9 @@ class FloatingHudManager(
     @SuppressLint("ClickableViewAccessibility")
     fun showCropCalibrator() {
         if (cropBoxView != null) return
-        val overlayCtx = resolveOverlayContext()
-        val wm = resolveWindowManager(overlayCtx)
-        val metrics = overlayCtx.resources.displayMetrics
+        val wm = getActiveWindowManager()
+        val ctx = getActiveContext()
+        val metrics = ctx.resources.displayMetrics
         val screenW = metrics.widthPixels
         val screenH = metrics.heightPixels
 
@@ -314,15 +299,15 @@ class FloatingHudManager(
             applyCutoutMode(this)
         }
 
-        val box = FrameLayout(overlayCtx).apply {
-            elevation = 55f
+        val box = FrameLayout(ctx).apply {
+            elevation = 65f
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#442ECC71"))
                 setStroke(6, Color.parseColor("#2ECC71"))
             }
         }
 
-        val label = TextView(overlayCtx).apply {
+        val label = TextView(ctx).apply {
             text = "Drag Over Loot\n[TAP SAVE]"
             setTextColor(Color.WHITE)
             textSize = 11f
@@ -332,7 +317,7 @@ class FloatingHudManager(
         }
         box.addView(label, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
 
-        val resizeHandle = TextView(overlayCtx).apply {
+        val resizeHandle = TextView(ctx).apply {
             text = "↘"
             setTextColor(Color.BLACK)
             textSize = 16f
@@ -381,7 +366,7 @@ class FloatingHudManager(
             }
             removeViewSafe(cropBoxView)
             cropBoxView = null
-            Toast.makeText(context, "Loot Scan Box Saved!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(appCtx, "Loot Scan Box Saved!", Toast.LENGTH_SHORT).show()
         }
 
         cropBoxView = box
@@ -391,8 +376,8 @@ class FloatingHudManager(
     fun showJackpotBanner(loot: ParsedLoot) {
         mainHandler.post {
             if (alarmBannerView != null) return@post
-            val overlayCtx = resolveOverlayContext()
-            val wm = resolveWindowManager(overlayCtx)
+            val wm = getActiveWindowManager()
+            val ctx = getActiveContext()
 
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
@@ -406,7 +391,7 @@ class FloatingHudManager(
                 applyCutoutMode(this)
             }
 
-            val banner = Button(overlayCtx).apply {
+            val banner = Button(ctx).apply {
                 text = "🚨 JACKPOT LOOT! G: ${AppUtils.formatCompact(loot.gold)} | E: ${AppUtils.formatCompact(loot.elixir)} [TAP TO STOP]"
                 setTextColor(Color.WHITE)
                 textSize = 14f
@@ -452,7 +437,7 @@ class FloatingHudManager(
     private fun removeViewSafe(view: View?) {
         if (view != null) {
             try {
-                val wm = resolveWindowManager(view.context)
+                val wm = view.context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
                 wm.removeView(view)
             } catch (_: Exception) {}
         }
