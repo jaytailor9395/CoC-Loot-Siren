@@ -7,6 +7,8 @@ import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionConfig
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
@@ -64,6 +66,15 @@ object AppUtils {
         context.startActivity(intent)
     }
 
+    fun isCoCInstalled(context: Context): Boolean {
+        return try {
+            context.packageManager.getPackageInfo(COC_PACKAGE, 0)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun isCoCRunningForeground(context: Context): Boolean {
         if (!hasUsageStatsPermission(context)) return false
         val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
@@ -73,13 +84,28 @@ object AppUtils {
         return recent?.packageName == COC_PACKAGE
     }
 
-    fun launchCoCIfInstalled(context: Context): Boolean {
+    fun launchCoCOnly(context: Context): Boolean {
         val launchIntent = context.packageManager.getLaunchIntentForPackage(COC_PACKAGE)
         return if (launchIntent != null) {
-            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             context.startActivity(launchIntent)
             true
-        } else false
+        } else {
+            val storeIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$COC_PACKAGE")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try { context.startActivity(storeIntent) } catch (_: Exception) {}
+            false
+        }
+    }
+
+    fun createFullScreenCaptureIntent(context: Context): Intent {
+        val mpm = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+        } else {
+            mpm.createScreenCaptureIntent()
+        }
     }
 
     fun searchCostForTH(th: Int): Int = when (th) {
