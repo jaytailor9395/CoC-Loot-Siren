@@ -39,7 +39,7 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
         const val ACTION_SHOW_HUD = "ACTION_SHOW_HUD"
         const val EXTRA_RESULT_CODE = "RESULT_CODE"
         const val EXTRA_DATA = "DATA"
-        var isRunning = false
+        @Volatile var isRunning = false
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -74,7 +74,6 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
         prefs = PrefsManager(applicationContext)
         sirenEngine = SirenAudioEngine(applicationContext)
         tts = TextToSpeech(applicationContext, this)
-        LootHistoryStore.resetSession()
 
         GlobalHudHolder.destroy()
         hud = GlobalHudHolder.getOrCreate(
@@ -147,23 +146,32 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
         }
 
         val showHudIntent = PendingIntent.getService(
-            this, 1,
+            this, 101,
             Intent(this, LootScannerService::class.java).apply { action = ACTION_SHOW_HUD },
-            PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val stopIntent = PendingIntent.getService(
+            this, 102,
+            Intent(this, LootScannerService::class.java).apply { action = ACTION_STOP },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val openAppIntent = PendingIntent.getActivity(
-            this, 2,
-            Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE
+            this, 103,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
         val notif = NotificationCompat.Builder(this, channelId)
             .setContentTitle("🎯 LootSiren CoC Active")
-            .setContentText("Overlay running • Tap 'Show Overlay' if hidden")
+            .setContentText("Tap 'Show Overlay' to bring floating pill on top")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentIntent(openAppIntent)
             .addAction(android.R.drawable.ic_menu_view, "Show Overlay", showHudIntent)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop Radar", stopIntent)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .build()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -174,42 +182,48 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun setupScreenCapture(resultCode: Int, data: Intent) {
-        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        mediaProjection = mpm.getMediaProjection(resultCode, data)?.apply {
-            registerCallback(projectionCallback, Handler(Looper.getMainLooper()))
+        try {
+            val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            mediaProjection?.stop()
+            mediaProjection = mpm.getMediaProjection(resultCode, data)?.apply {
+                registerCallback(projectionCallback, Handler(Looper.getMainLooper()))
+            }
+            rebuildVirtualDisplayIfSizeChanged()
+        } catch (_: Exception) {
+            stopSelf()
         }
-        rebuildVirtualDisplayIfSizeChanged()
     }
 
     private fun rebuildVirtualDisplayIfSizeChanged() {
         val mp = mediaProjection ?: return
         val metrics = resources.displayMetrics
-        val width = metrics.widthPixels
-        val height = metrics.heightPixels
+        val width = metrics.widthPixels.coerceAtLeast(100)
+        val height = metrics.heightPixels.coerceAtLeast(100)
         if (width == lastWidth && height == lastHeight && virtualDisplay != null) return
 
         lastWidth = width
         lastHeight = height
-        virtualDisplay?.release()
-        imageReader?.close()
-
-        imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
-        virtualDisplay = mp.createVirtualDisplay(
-            "CoCLootCapture",
-            width,
-            height,
-            metrics.densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            imageReader?.surface,
-            null,
-            Handler(Looper.getMainLooper())
-        )
+        try {
+            virtualDisplay?.release()
+            imageReader?.close()
+            imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+            virtualDisplay = mp.createVirtualDisplay(
+                "CoCLootCapture",
+                width,
+                height,
+                metrics.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                imageReader?.surface,
+                null,
+                Handler(Looper.getMainLooper())
+            )
+        } catch (_: Exception) {}
     }
 
     private fun startScanLoop() {
         serviceScope.launch {
             while (isActive) {
-                delay(config.scanIntervalMs)
+                delay(config.scanIntervalMs.coerceAtLeast(400L))
                 if (isPaused) continue
 
                 withContext(Dispatchers.Main) {
@@ -221,35 +235,39 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
                 val fullBmp = pair.first
                 val cropBmp = pair.second
 
-                val loot = ocrEngine.analyzeBitmap(cropBmp)
-                cropBmp.recycle()
+                try {
+                    val loot = ocrEngine.analyzeBitmap(cropBmp)
+                    val sig = "${loot.gold}-${loot.elixir}"
+                    if (sig != lastFrameSig && (loot.gold > 0 || loot.elixir > 0)) {
+                        lastFrameSig = sig
+                    }
 
-                val sig = "${loot.gold}-${loot.elixir}"
-                if (sig != lastFrameSig && (loot.gold > 0 || loot.elixir > 0)) {
-                    lastFrameSig = sig
-                }
+                    LootHistoryStore.recordScan(loot.gold, loot.elixir)
+                    hud.updateLiveLoot(loot, isPaused)
 
-                LootHistoryStore.recordScan(loot.gold, loot.elixir)
-                hud.updateLiveLoot(loot, isPaused)
-
-                if (matchesTarget(loot) && sig != lastAlertedSig) {
-                    lastAlertedSig = sig
-                    LootHistoryStore.addJackpot(loot.gold, loot.elixir, loot.darkElixir)
-                    if (config.autoScreenshot) saveJackpotScreenshot(fullBmp)
-                    fullBmp.recycle()
-                    triggerAlerts(loot)
-                    delay(7000)
-                    stopAlerts()
-                } else {
-                    fullBmp.recycle()
+                    if (matchesTarget(loot) && sig != lastAlertedSig) {
+                        lastAlertedSig = sig
+                        LootHistoryStore.addJackpot(loot.gold, loot.elixir, loot.darkElixir)
+                        if (config.autoScreenshot && !fullBmp.isRecycled) {
+                            saveJackpotScreenshot(fullBmp)
+                        }
+                        triggerAlerts(loot)
+                        delay(7000)
+                        stopAlerts()
+                    }
+                } catch (_: Exception) {
+                } finally {
+                    if (!cropBmp.isRecycled) cropBmp.recycle()
+                    if (!fullBmp.isRecycled) fullBmp.recycle()
                 }
             }
         }
     }
 
     private fun captureFullAndCroppedFrame(): Pair<Bitmap, Bitmap>? {
-        val image = imageReader?.acquireLatestImage() ?: return null
+        val image = try { imageReader?.acquireLatestImage() } catch (_: Exception) { null } ?: return null
         return try {
+            if (image.width <= 20 || image.height <= 20) return null
             val plane = image.planes[0]
             val buffer = plane.buffer
             val pixelStride = plane.pixelStride
@@ -257,23 +275,23 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
             val rowPadding = rowStride - pixelStride * image.width
 
             val fullBitmap = Bitmap.createBitmap(
-                image.width + rowPadding / pixelStride,
+                (image.width + rowPadding / pixelStride).coerceAtLeast(image.width),
                 image.height,
                 Bitmap.Config.ARGB_8888
             )
             fullBitmap.copyPixelsFromBuffer(buffer)
 
-            val cx = (image.width * config.cropX).toInt().coerceIn(0, image.width - 10)
-            val cy = (image.height * config.cropY).toInt().coerceIn(0, image.height - 10)
-            val cw = (image.width * config.cropW).toInt().coerceIn(10, image.width - cx)
-            val ch = (image.height * config.cropH).toInt().coerceIn(10, image.height - cy)
+            val cx = (image.width * config.cropX).toInt().coerceIn(0, (image.width - 20).coerceAtLeast(0))
+            val cy = (image.height * config.cropY).toInt().coerceIn(0, (image.height - 20).coerceAtLeast(0))
+            val cw = (image.width * config.cropW).toInt().coerceIn(10, (image.width - cx).coerceAtLeast(10))
+            val ch = (image.height * config.cropH).toInt().coerceIn(10, (image.height - cy).coerceAtLeast(10))
 
             val cropped = Bitmap.createBitmap(fullBitmap, cx, cy, cw, ch)
             Pair(fullBitmap, cropped)
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             null
         } finally {
-            image.close()
+            try { image.close() } catch (_: Exception) {}
         }
     }
 
@@ -352,11 +370,11 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
         stopAlerts()
         GlobalHudHolder.destroy()
         serviceScope.cancel()
-        virtualDisplay?.release()
-        imageReader?.close()
+        try { virtualDisplay?.release() } catch (_: Exception) {}
+        try { imageReader?.close() } catch (_: Exception) {}
         try { mediaProjection?.unregisterCallback(projectionCallback) } catch (_: Exception) {}
-        mediaProjection?.stop()
-        tts?.shutdown()
+        try { mediaProjection?.stop() } catch (_: Exception) {}
+        try { tts?.shutdown() } catch (_: Exception) {}
         super.onDestroy()
     }
 
