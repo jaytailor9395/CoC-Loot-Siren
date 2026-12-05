@@ -290,3 +290,132 @@ fun LiquidWater3DSwitch(
         )
     }
 }
+
+@Composable
+fun LiquidWaterAdminBroadcastBanner(
+    title: String,
+    message: String,
+    accentColor: Color = Color(0xFFF5B041)
+) {
+    if (message.isBlank()) return
+
+    val infiniteTransition = rememberInfiniteTransition(label = "broadcastLiquid")
+    val wavePhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "broadcastWavePhase"
+    )
+    val sloshShift by infiniteTransition.animateFloat(
+        initialValue = -6f,
+        targetValue = 6f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "broadcastSlosh"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(14.dp, RoundedCornerShape(18.dp), spotColor = accentColor)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0xFF0C111B))
+            .border(
+                1.3.dp,
+                Brush.horizontalGradient(listOf(accentColor, Color(0xFF2ECC71), accentColor)),
+                RoundedCornerShape(18.dp)
+            )
+    ) {
+        // Real-time 3D liquid water slosh background inside the broadcast card
+        Canvas(modifier = Modifier.matchParentSize()) {
+            val w = size.width
+            val h = size.height
+            val baseWaterLevel = h * 0.42f + sloshShift
+
+            val backWave = Path().apply {
+                moveTo(0f, h)
+                val steps = 36
+                for (i in 0..steps) {
+                    val x = (i.toFloat() / steps) * w
+                    val y = baseWaterLevel + sin((x / w) * 2.5f * PI + wavePhase + 1.3f).toFloat() * 7f
+                    lineTo(x, y.coerceIn(0f, h))
+                }
+                lineTo(w, h)
+                close()
+            }
+            drawPath(backWave, color = accentColor.copy(alpha = 0.14f))
+
+            val frontWave = Path().apply {
+                moveTo(0f, h)
+                val steps = 36
+                for (i in 0..steps) {
+                    val x = (i.toFloat() / steps) * w
+                    val y = baseWaterLevel + 4f + sin((x / w) * 2.5f * PI + wavePhase).toFloat() * 6f
+                    lineTo(x, y.coerceIn(0f, h))
+                }
+                lineTo(w, h)
+                close()
+            }
+            drawPath(
+                frontWave,
+                brush = Brush.verticalGradient(
+                    listOf(
+                        accentColor.copy(alpha = 0.26f),
+                        Color(0xFF2ECC71).copy(alpha = 0.16f),
+                        Color.Transparent
+                    )
+                )
+            )
+
+            // 3D Top Glass Specular Rim Highlight
+            drawRoundRect(
+                brush = Brush.horizontalGradient(
+                    listOf(Color.White.copy(alpha = 0.25f), Color.Transparent, Color.White.copy(alpha = 0.20f))
+                ),
+                topLeft = Offset(12f, 3f),
+                size = Size((w - 24f).coerceAtLeast(0f), 4f),
+                cornerRadius = CornerRadius(4f, 4f)
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50.dp))
+                        .background(accentColor.copy(alpha = 0.24f))
+                        .border(1.dp, accentColor.copy(alpha = 0.7f), RoundedCornerShape(50.dp))
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        "📢 ${title.ifBlank { "ADMIN BROADCAST" }}",
+                        color = accentColor,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.8.sp
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                Text("LIVE", color = Color(0xFF2ECC71), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+            }
+
+            Text(
+                text = message,
+                color = TextPrimary,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                lineHeight = 17.sp
+            )
+        }
+    }
+}

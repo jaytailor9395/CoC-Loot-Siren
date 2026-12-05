@@ -7,32 +7,30 @@
   "end_time_ist": "2026-12-05T18:30:00+05:30",
   "maintenance_fixes": [
     "Calibrated TH17 Gold & Elixir OCR digits",
-    "Added 3D Liquid Physics Loot Sliders & Switches",
-    "Fixed Stats & Logs persistence & notification actions"
-  ],
-  "maintenance_history": [
-    {
-      "date_ist": "05 Dec 2026 • 05:30 PM IST",
-      "duration": "30 Mins",
-      "summary": "v1.2 Upgrade: 3D Liquid Water UI, Anti-Game-Booster Overlay Shield & Persistent Stats"
-    },
-    {
-      "date_ist": "04 Dec 2026 • 09:00 PM IST",
-      "duration": "20 Mins",
-      "summary": "v1.1 Patch: 120Hz Display Lock & Tamper-Proof IST Server Sync"
-    }
+    "Added 3D Liquid Physics Admin Broadcast & Loot Sliders",
+    "Added Real-Time Version Push Notifications & Forced Update Lock"
   ],
   "admin_bypass_pin": "9395",
-  "post_maintenance_id": "2026_12_05_v2",
-  "post_maintenance_title": "Maintenance Complete! What's New in v1.2",
+  "post_maintenance_id": "2026_12_05_v3",
+  "post_maintenance_title": "Maintenance Complete! What's New",
   "post_maintenance_changes": [
-    "🌊 3D Liquid Water Physics Sliders (2L to 10L+) & Switches",
-    "🛡️ Anti-Game-Booster Overlay Shield & Working Notification Bar",
-    "📊 Persistent Stats & Logs + Full Maintenance History"
+    "🌊 Top 3D Liquid Water Physics Admin Broadcast Banner live",
+    "🚀 Instant New Version Push Notification & Full Update Changelog",
+    "🛡️ Anti-Game-Booster Overlay Shield & Persistent Stats"
   ],
   "force_tour_tab": 0,
-  "min_supported_version": "1.0",
-  "announcement_banner": "",
+  "announcement_banner": "🔥 Admin Broadcast: LootSiren CoC v1.2 is LIVE! Set Gold & Elixir sliders (2L–10L+) & enjoy 120Hz hands-free farming!",
+  "announcement_title": "ADMIN BROADCAST",
+  "latest_version": "1.2",
+  "min_supported_version": "1.2",
+  "force_update": false,
+  "update_apk_url": "https://github.com/jaytailor9395/CoC-Loot-Siren/releases/latest/download/LootSiren-CoC-Release.apk",
+  "update_changelog": [
+    "🌊 Added Top 3D Liquid Water Physics Admin Broadcast Banner",
+    "🔔 Added Instant New Version Push Notification & Mandatory Update Lock",
+    "⚡ 120Hz Display Lock + 3D Liquid Loot Sliders (2L–10L+) & Switches",
+    "🛡️ Anti-Game-Booster Overlay Shield & Persistent Stats/Logs"
+  ],
   "remote_crop_override": false,
   "crop_x": 0.04,
   "crop_y": 0.11,
