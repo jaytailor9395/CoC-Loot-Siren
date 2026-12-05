@@ -7,8 +7,8 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
-import java.time.ZonedDateTime
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.TimeZone
@@ -32,14 +32,12 @@ data class RemoteServerState(
 ) {
     fun currentTrustedServerEpochMs(): Long {
         if (baseServerEpochMs <= 0L) return System.currentTimeMillis()
-        val delta = SystemClock.elapsedRealtime() - baseElapsedRealtimeMs
-        return baseServerEpochMs + delta
+        return baseServerEpochMs + (SystemClock.elapsedRealtime() - baseElapsedRealtimeMs)
     }
 
     fun remainingSeconds(): Long {
         if (endTimeEpochMs <= 0L) return 0L
-        val rem = (endTimeEpochMs - currentTrustedServerEpochMs()) / 1000L
-        return rem.coerceAtLeast(0L)
+        return ((endTimeEpochMs - currentTrustedServerEpochMs()) / 1000L).coerceAtLeast(0L)
     }
 }
 
@@ -49,25 +47,27 @@ object RemoteControlManager {
 
     suspend fun fetchServerState(): RemoteServerState = withContext(Dispatchers.IO) {
         try {
-            val urlWithBust = "$RAW_CONFIG_URL?t=${SystemClock.elapsedRealtime()}"
-            val conn = (URL(urlWithBust).openConnection() as HttpURLConnection).apply {
+            val nonce = "${System.currentTimeMillis()}_${SystemClock.elapsedRealtimeNanos()}"
+            val conn = (URL("$RAW_CONFIG_URL?nocache=$nonce").openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 useCaches = false
-                setRequestProperty("Cache-Control", "no-cache, no-store, must-revalidate")
-                connectTimeout = 7000
-                readTimeout = 7000
+                defaultUseCaches = false
+                setRequestProperty("Cache-Control", "no-cache, no-store, must-revalidate, max-age=0")
+                setRequestProperty("Pragma", "no-cache")
+                setRequestProperty("Expires", "0")
+                connectTimeout = 4000
+                readTimeout = 4000
             }
 
             if (conn.responseCode != 200) {
                 return@withContext RemoteServerState(isReachable = false)
             }
 
-            // Trusted Server Time from HTTP Date Header (Immune to phone clock changes!)
             val httpDateStr = conn.getHeaderField("Date")
             val serverEpoch = parseHttpDate(httpDateStr) ?: System.currentTimeMillis()
             val elapsedNow = SystemClock.elapsedRealtime()
 
-            val body = conn.inputStream.bufferedReader().readText()
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
             val json = JSONObject(body)
 
             val maintActive = json.optBoolean("maintenance_active", false)
@@ -105,10 +105,9 @@ object RemoteControlManager {
     private fun parseHttpDate(header: String?): Long? {
         if (header.isNullOrBlank()) return null
         return try {
-            val fmt = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US).apply {
+            SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US).apply {
                 timeZone = TimeZone.getTimeZone("GMT")
-            }
-            fmt.parse(header)?.time
+            }.parse(header)?.time
         } catch (_: Exception) {
             null
         }

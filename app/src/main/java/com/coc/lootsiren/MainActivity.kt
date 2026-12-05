@@ -1,7 +1,9 @@
 package com.coc.lootsiren
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -14,6 +16,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.coc.lootsiren.data.PrefsManager
 import com.coc.lootsiren.service.LootScannerService
 import com.coc.lootsiren.ui.dashboard.MainDashboardScreen
@@ -29,12 +34,35 @@ import com.coc.lootsiren.utils.AppUtils
 import com.coc.lootsiren.utils.RemoteControlManager
 import com.coc.lootsiren.utils.RemoteServerState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+
+    private fun enableMax120HzRefreshRate() {
+        try {
+            window.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val currentDisplay = display ?: return
+                val highestMode = currentDisplay.supportedModes.maxByOrNull { it.refreshRate }
+                if (highestMode != null) {
+                    val lp = window.attributes
+                    lp.preferredDisplayModeId = highestMode.modeId
+                    lp.preferredRefreshRate = highestMode.refreshRate
+                    window.attributes = lp
+                }
+            } else {
+                val lp = window.attributes
+                lp.preferredRefreshRate = 120f
+                window.attributes = lp
+            }
+        } catch (_: Exception) {}
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        enableMax120HzRefreshRate()
 
         val prefs = PrefsManager(this)
 
@@ -43,28 +71,36 @@ class MainActivity : ComponentActivity() {
                 val isOnline by AppUtils.observeInternetFlow(this).collectAsState(initial = AppUtils.isOnlineNow(this))
                 val config by prefs.configFlow.collectAsState(initial = null)
                 val scope = rememberCoroutineScope()
+                val lifecycleOwner = LocalLifecycleOwner.current
 
                 var serverState by remember { mutableStateOf<RemoteServerState?>(null) }
-                var refreshTrigger by remember { mutableIntStateOf(0) }
+                var syncPulse by remember { mutableIntStateOf(0) }
 
-                // Poll GitHub server status on launch, when internet reconnects, and every 30s
-                LaunchedEffect(isOnline, refreshTrigger) {
+                // Instant sync whenever app resumes to foreground
+                DisposableEffect(lifecycleOwner) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME) {
+                            enableMax120HzRefreshRate()
+                            syncPulse++
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                }
+
+                // Real-time 5-second server sync loop
+                LaunchedEffect(isOnline, syncPulse) {
                     if (isOnline) {
-                        val state = RemoteControlManager.fetchServerState()
-                        serverState = state
-                        if (state.maintenanceActive || state.forceUpdateRequired) {
-                            stopService(Intent(this@MainActivity, LootScannerService::class.java))
-                        }
-                        if (state.remoteCropOverride) {
-                            prefs.updateCrop(state.cropX, state.cropY, state.cropW, state.cropH)
-                        }
-                        while (true) {
-                            delay(30_000L)
-                            val updated = RemoteControlManager.fetchServerState()
-                            serverState = updated
-                            if (updated.maintenanceActive || updated.forceUpdateRequired) {
+                        while (isActive) {
+                            val state = RemoteControlManager.fetchServerState()
+                            serverState = state
+                            if (state.maintenanceActive || state.forceUpdateRequired) {
                                 stopService(Intent(this@MainActivity, LootScannerService::class.java))
                             }
+                            if (state.remoteCropOverride) {
+                                prefs.updateCrop(state.cropX, state.cropY, state.cropW, state.cropH)
+                            }
+                            delay(5_000L)
                         }
                     } else {
                         stopService(Intent(this@MainActivity, LootScannerService::class.java))
@@ -73,7 +109,7 @@ class MainActivity : ComponentActivity() {
 
                 when {
                     !isOnline -> {
-                        NoInternetLockScreen(onRetry = { refreshTrigger++ })
+                        NoInternetLockScreen(onRetry = { syncPulse++ })
                     }
                     serverState == null -> {
                         Box(
@@ -85,14 +121,14 @@ class MainActivity : ComponentActivity() {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 CircularProgressIndicator(color = ClashGold)
                                 Spacer(Modifier.height(14.dp))
-                                Text("Connecting to LootSiren Servers...", color = TextSecondary, fontSize = 13.sp)
+                                Text("Syncing Real-Time Server...", color = TextSecondary, fontSize = 13.sp)
                             }
                         }
                     }
                     !serverState!!.isReachable -> {
                         NoInternetLockScreen(onRetry = {
                             serverState = null
-                            refreshTrigger++
+                            syncPulse++
                         })
                     }
                     serverState!!.maintenanceActive -> {
