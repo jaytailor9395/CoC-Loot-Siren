@@ -831,6 +831,7 @@ fun Mandatory3DWaterSphereHero(
     }
 }
 
+
 @Composable
 fun LiquidWaterLootSlider(
     title: String,
@@ -839,10 +840,12 @@ fun LiquidWaterLootSlider(
     maxVal: Int,
     waterColor: Color,
     tickLabels: List<String>,
+    step: Int = 50000,
     onValueChange: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val span = (maxVal - minVal).coerceAtLeast(1)
+    val safeStep = step.coerceAtLeast(1)
     val fraction = ((value - minVal).toFloat() / span.toFloat()).coerceIn(0f, 1f)
     val animatedFraction by animateFloatAsState(
         targetValue = fraction,
@@ -861,7 +864,7 @@ fun LiquidWaterLootSlider(
     fun applyFraction(frac: Float) {
         val clamped = frac.coerceIn(0f, 1f)
         val raw = minVal + (clamped * span).roundToInt()
-        val snapped = ((raw - minVal + 25000) / 50000) * 50000 + minVal
+        val snapped = minVal + (((raw - minVal + safeStep / 2) / safeStep) * safeStep)
         onValueChange(snapped.coerceIn(minVal, maxVal))
     }
 
@@ -895,7 +898,7 @@ fun LiquidWaterLootSlider(
                 .clip(RoundedCornerShape(16.dp))
                 .background(Color(0xFF080C14))
                 .border(1.dp, waterColor.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
-                .pointerInput(minVal, maxVal) {
+                .pointerInput(minVal, maxVal, safeStep) {
                     detectHorizontalDragGestures(
                         onHorizontalDrag = { change, _ ->
                             change.consume()
