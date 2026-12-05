@@ -16,9 +16,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.coc.lootsiren.data.PrefsManager
 import com.coc.lootsiren.service.LootScannerService
 import com.coc.lootsiren.ui.dashboard.MainDashboardScreen
@@ -38,6 +35,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+
+    private var resumeTrigger by mutableIntStateOf(0)
 
     private fun enableMax120HzRefreshRate() {
         try {
@@ -59,6 +58,12 @@ class MainActivity : ComponentActivity() {
         } catch (_: Exception) {}
     }
 
+    override fun onResume() {
+        super.onResume()
+        enableMax120HzRefreshRate()
+        resumeTrigger++
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -71,25 +76,12 @@ class MainActivity : ComponentActivity() {
                 val isOnline by AppUtils.observeInternetFlow(this).collectAsState(initial = AppUtils.isOnlineNow(this))
                 val config by prefs.configFlow.collectAsState(initial = null)
                 val scope = rememberCoroutineScope()
-                val lifecycleOwner = LocalLifecycleOwner.current
 
                 var serverState by remember { mutableStateOf<RemoteServerState?>(null) }
-                var syncPulse by remember { mutableIntStateOf(0) }
+                var manualSync by remember { mutableIntStateOf(0) }
 
-                // Instant sync whenever app resumes to foreground
-                DisposableEffect(lifecycleOwner) {
-                    val observer = LifecycleEventObserver { _, event ->
-                        if (event == Lifecycle.Event.ON_RESUME) {
-                            enableMax120HzRefreshRate()
-                            syncPulse++
-                        }
-                    }
-                    lifecycleOwner.lifecycle.addObserver(observer)
-                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-                }
-
-                // Real-time 5-second server sync loop
-                LaunchedEffect(isOnline, syncPulse) {
+                // Real-time 5-second server sync loop + instant sync on onResume
+                LaunchedEffect(isOnline, resumeTrigger, manualSync) {
                     if (isOnline) {
                         while (isActive) {
                             val state = RemoteControlManager.fetchServerState()
@@ -109,7 +101,7 @@ class MainActivity : ComponentActivity() {
 
                 when {
                     !isOnline -> {
-                        NoInternetLockScreen(onRetry = { syncPulse++ })
+                        NoInternetLockScreen(onRetry = { manualSync++ })
                     }
                     serverState == null -> {
                         Box(
@@ -128,7 +120,7 @@ class MainActivity : ComponentActivity() {
                     !serverState!!.isReachable -> {
                         NoInternetLockScreen(onRetry = {
                             serverState = null
-                            syncPulse++
+                            manualSync++
                         })
                     }
                     serverState!!.maintenanceActive -> {
