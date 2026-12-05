@@ -8,7 +8,6 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,10 +24,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.coc.lootsiren.data.LootConfig
+import com.coc.lootsiren.data.LootHistoryStore
 import com.coc.lootsiren.data.PrefsManager
 import com.coc.lootsiren.service.LootScannerService
 import com.coc.lootsiren.ui.theme.*
 import com.coc.lootsiren.utils.AppUtils
+import com.coc.lootsiren.utils.SirenAudioEngine
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -37,7 +39,10 @@ fun MainDashboardScreen(prefs: PrefsManager) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val config by prefs.configFlow.collectAsState(initial = LootConfig())
+    val logs by LootHistoryStore.logs.collectAsState()
+    val scannedCount by LootHistoryStore.basesScanned.collectAsState()
     var showHelpSheet by remember { mutableStateOf(false) }
+    var sirenMode by remember { mutableIntStateOf(1) }
 
     val projectionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -50,7 +55,6 @@ fun MainDashboardScreen(prefs: PrefsManager) {
             }
             context.startForegroundService(svcIntent)
 
-            // Check if CoC is running; if not, launch CoC automatically
             if (!AppUtils.isCoCRunningForeground(context)) {
                 val launched = AppUtils.launchCoCIfInstalled(context)
                 if (!launched) {
@@ -58,7 +62,7 @@ fun MainDashboardScreen(prefs: PrefsManager) {
                 }
             }
         } else {
-            Toast.makeText(context, "Screen Capture permission is required to read loot.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Screen Capture permission required.", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -79,7 +83,7 @@ fun MainDashboardScreen(prefs: PrefsManager) {
             ) {
                 Column {
                     Text("CoC LOOT SIREN", color = ClashGold, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
-                    Text("Live Tactical Loot Radar", color = TextSecondary, fontSize = 12.sp)
+                    Text("Scanned: $scannedCount Bases • Jackpots: ${logs.size}", color = EmeraldGreen, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
                 IconButton(
                     onClick = { showHelpSheet = true },
@@ -126,7 +130,7 @@ fun MainDashboardScreen(prefs: PrefsManager) {
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Quick Presets Row
+            // Quick Presets
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 PresetChip("Farming (8L+)", Modifier.weight(1f)) {
                     scope.launch { prefs.updateTargets(800000, 800000, 5000, 20, false) }
@@ -178,14 +182,36 @@ fun MainDashboardScreen(prefs: PrefsManager) {
                 }
             }
 
-            // Siren & Alert Customization Card
+            // Siren Sound & Alert Card
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = ObsidianCard),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Siren & Alert Controls", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 16.sp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Siren Tone & Alerts", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 16.sp)
+                        TextButton(onClick = {
+                            scope.launch {
+                                val tester = SirenAudioEngine(context)
+                                tester.startSiren(sirenMode, false)
+                                delay(1500)
+                                tester.stopSiren()
+                            }
+                        }) {
+                            Text("🔊 Test Siren", color = ClashGold, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        FilterChip(selected = sirenMode == 1, onClick = { sirenMode = 1 }, label = { Text("Police Siren") })
+                        FilterChip(selected = sirenMode == 2, onClick = { sirenMode = 2 }, label = { Text("Nuclear") })
+                        FilterChip(selected = sirenMode == 0, onClick = { sirenMode = 0 }, label = { Text("Alarm") })
+                    }
 
                     ToggleRow("Voice Announcer (TTS)", "Speaks exact Gold & Elixir amount", config.ttsEnabled) {
                         scope.launch { prefs.updateAlerts(it, config.flashEnabled, config.vibrateEnabled, config.headphoneOnly, config.scanIntervalMs) }
@@ -193,8 +219,28 @@ fun MainDashboardScreen(prefs: PrefsManager) {
                     ToggleRow("Camera Flashlight Blink", "Flashes LED torch on jackpot base", config.flashEnabled) {
                         scope.launch { prefs.updateAlerts(config.ttsEnabled, it, config.vibrateEnabled, config.headphoneOnly, config.scanIntervalMs) }
                     }
-                    ToggleRow("Strong Vibration", "Tactile pulse alert", config.vibrateEnabled) {
-                        scope.launch { prefs.updateAlerts(config.ttsEnabled, config.flashEnabled, it, config.headphoneOnly, config.scanIntervalMs) }
+                    ToggleRow("Headphone-Only Siren", "Plays alarm only when earphones connected", config.headphoneOnly) {
+                        scope.launch { prefs.updateAlerts(config.ttsEnabled, config.flashEnabled, config.vibrateEnabled, it, config.scanIntervalMs) }
+                    }
+                }
+            }
+
+            // Recent Jackpot History Log
+            if (logs.isNotEmpty()) {
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = ObsidianCard),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Recent Jackpot Bases", fontWeight = FontWeight.Bold, color = ClashGold, fontSize = 15.sp)
+                        logs.take(5).forEach { log ->
+                            Text(
+                                "${log.timestamp}  •  G: ${AppUtils.formatCompact(log.gold)} | E: ${AppUtils.formatCompact(log.elixir)} | D: ${AppUtils.formatCompact(log.dark)}",
+                                color = TextPrimary,
+                                fontSize = 12.sp
+                            )
+                        }
                     }
                 }
             }
