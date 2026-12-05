@@ -49,11 +49,11 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
 
     private var config = LootConfig()
     private var isPaused = false
-    private var consecutiveHits = 0
     private var lastWidth = 0
     private var lastHeight = 0
     private var lastActivityTime = System.currentTimeMillis()
     private var lastFrameSig = ""
+    private var lastAlertedSig = ""
 
     private var mediaProjection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
@@ -61,6 +61,12 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
 
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+
+    private val projectionCallback = object : MediaProjection.Callback() {
+        override fun onStop() {
+            stopSelf()
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -151,7 +157,7 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
 
         val notif = NotificationCompat.Builder(this, channelId)
             .setContentTitle("🎯 CoC Loot Siren Active")
-            .setContentText("Tap 'Show Overlay' if floating icon is hidden")
+            .setContentText("Scanning live loot • Tap 'Show Overlay' if hidden")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentIntent(openAppIntent)
             .addAction(android.R.drawable.ic_menu_view, "Show Overlay", showHudIntent)
@@ -167,7 +173,10 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
 
     private fun setupScreenCapture(resultCode: Int, data: Intent) {
         val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        mediaProjection = mpm.getMediaProjection(resultCode, data)
+        mediaProjection = mpm.getMediaProjection(resultCode, data)?.apply {
+            // REQUIRED on Android 14+ before createVirtualDisplay()
+            registerCallback(projectionCallback, Handler(Looper.getMainLooper()))
+        }
         rebuildVirtualDisplayIfSizeChanged()
     }
 
@@ -192,7 +201,7 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
             imageReader?.surface,
             null,
-            null
+            Handler(Looper.getMainLooper())
         )
     }
 
@@ -233,21 +242,15 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
                     hud.updateLiveLoot(loot, isPaused)
                 }
 
-                if (matchesTarget(loot)) {
-                    consecutiveHits++
-                    if (consecutiveHits >= 2) {
-                        consecutiveHits = 0
-                        LootHistoryStore.addJackpot(loot.gold, loot.elixir, loot.darkElixir)
-                        if (config.autoScreenshot) saveJackpotScreenshot(fullBmp)
-                        fullBmp.recycle()
-                        withContext(Dispatchers.Main) { triggerAlerts(loot) }
-                        delay(8000)
-                        withContext(Dispatchers.Main) { stopAlerts() }
-                    } else {
-                        fullBmp.recycle()
-                    }
+                if (matchesTarget(loot) && sig != lastAlertedSig) {
+                    lastAlertedSig = sig
+                    LootHistoryStore.addJackpot(loot.gold, loot.elixir, loot.darkElixir)
+                    if (config.autoScreenshot) saveJackpotScreenshot(fullBmp)
+                    fullBmp.recycle()
+                    withContext(Dispatchers.Main) { triggerAlerts(loot) }
+                    delay(7000)
+                    withContext(Dispatchers.Main) { stopAlerts() }
                 } else {
-                    consecutiveHits = 0
                     fullBmp.recycle()
                 }
             }
@@ -301,6 +304,7 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun matchesTarget(loot: ParsedLoot): Boolean {
+        if (loot.gold < 10000 && loot.elixir < 10000) return false
         val gOk = loot.gold >= config.minGold
         val eOk = loot.elixir >= config.minElixir
         val dOk = loot.darkElixir >= config.minDark
@@ -319,9 +323,9 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
         if (config.vibrateEnabled) {
             val vib = getSystemService(Vibrator::class.java)
             val pattern = when (config.vibePattern) {
-                1 -> longArrayOf(0, 150, 100, 150, 500) // Heartbeat
-                2 -> longArrayOf(0, 800, 200) // Long Buzz
-                else -> longArrayOf(0, 400, 200, 400) // Pulse
+                1 -> longArrayOf(0, 150, 100, 150, 500)
+                2 -> longArrayOf(0, 800, 200)
+                else -> longArrayOf(0, 400, 200, 400)
             }
             vib?.vibrate(VibrationEffect.createWaveform(pattern, 0))
         }
@@ -353,6 +357,7 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
         serviceScope.cancel()
         virtualDisplay?.release()
         imageReader?.close()
+        try { mediaProjection?.unregisterCallback(projectionCallback) } catch (_: Exception) {}
         mediaProjection?.stop()
         tts?.shutdown()
         super.onDestroy()

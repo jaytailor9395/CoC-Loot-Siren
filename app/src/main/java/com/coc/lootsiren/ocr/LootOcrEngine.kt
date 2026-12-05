@@ -35,20 +35,20 @@ class LootOcrEngine {
             for (block in result.textBlocks) {
                 for (line in block.lines) {
                     val num = cleanDigits(line.text)
-                    if (num > 0) lines.add(num)
+                    if (num >= 100) lines.add(num)
                 }
             }
 
+            // Gold & Elixir are typically the top 2 numbers (or largest 2 numbers)
             val gold = lines.getOrElse(0) { 0 }
             val elixir = lines.getOrElse(1) { 0 }
-            val dark = if (lines.size >= 3 && lines[2] < 35000) lines[2] else 0
-            val trophies = lines.lastOrNull { it in 1..65 } ?: 0
+            val dark = if (lines.size >= 3 && lines[2] < 40000) lines[2] else 0
 
             ParsedLoot(
                 gold = gold,
                 elixir = elixir,
                 darkElixir = dark,
-                trophies = trophies,
+                trophies = 0,
                 rawText = result.text.replace("\n", " | ")
             )
         } catch (e: Exception) {
@@ -59,6 +59,7 @@ class LootOcrEngine {
     private fun cleanDigits(raw: String): Int {
         val normalized = raw
             .replace("O", "0", ignoreCase = true)
+            .replace("o", "0")
             .replace("I", "1")
             .replace("l", "1")
             .replace("S", "5")

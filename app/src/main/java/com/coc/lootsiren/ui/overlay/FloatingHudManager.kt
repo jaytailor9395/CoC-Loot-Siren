@@ -51,19 +51,23 @@ class FloatingHudManager(
 
     fun updateConfig(config: LootConfig) {
         currentConfig = config
+        bubbleIcon?.alpha = config.bubbleAlpha
         targetSummaryText?.text =
             "Target: G ${AppUtils.formatCompact(config.minGold)} | E ${AppUtils.formatCompact(config.minElixir)} | D ${AppUtils.formatCompact(config.minDark)}"
     }
 
     fun updateLiveLoot(loot: ParsedLoot, isPaused: Boolean) {
-        bubbleIcon?.text = if (isPaused) "⏸" else "🎯"
+        bubbleIcon?.text = if (isPaused) "⏸ PAUSED" else "🎯 ${AppUtils.formatCompact(loot.gold)}"
         liveLootText?.text =
             "Live: G ${AppUtils.formatCompact(loot.gold)} | E ${AppUtils.formatCompact(loot.elixir)} | D ${AppUtils.formatCompact(loot.darkElixir)}"
     }
 
     @SuppressLint("ClickableViewAccessibility")
     fun showBubble() {
-        if (bubbleView != null) return
+        if (bubbleView != null) {
+            try { bubbleView?.visibility = View.VISIBLE } catch (_: Exception) {}
+            return
+        }
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -71,22 +75,24 @@ class FloatingHudManager(
             baseOverlayFlags(),
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.END
-            x = 40
-            y = 140
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            x = 0
+            y = 18
             applyCutoutMode(this)
         }
 
         val btn = TextView(context).apply {
-            text = "🎯"
-            textSize = 22f
+            text = "🎯 RADAR ON"
+            setTextColor(Color.parseColor("#F5B041"))
+            textSize = 13f
             gravity = Gravity.CENTER
-            setPadding(28, 22, 28, 22)
-            elevation = 20f
+            setPadding(26, 14, 26, 14)
+            elevation = 30f
+            alpha = currentConfig.bubbleAlpha
             background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#F0151B26"))
-                setStroke(6, Color.parseColor("#F5B041"))
+                cornerRadius = 50f
+                setColor(Color.parseColor("#F20B0E14"))
+                setStroke(4, Color.parseColor("#F5B041"))
             }
         }
         bubbleIcon = btn
@@ -102,10 +108,10 @@ class FloatingHudManager(
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = (touchX - event.rawX).toInt()
+                    val dx = (event.rawX - touchX).toInt()
                     val dy = (event.rawY - touchY).toInt()
                     if (kotlin.math.abs(dx) > 10 || kotlin.math.abs(dy) > 10) moved = true
-                    params.x = (initX + dx).coerceAtLeast(0)
+                    params.x = initX + dx
                     params.y = (initY + dy).coerceAtLeast(0)
                     wm.updateViewLayout(btn, params)
                     true
@@ -119,7 +125,7 @@ class FloatingHudManager(
         }
 
         bubbleView = btn
-        wm.addView(btn, params)
+        try { wm.addView(btn, params) } catch (_: Exception) { bubbleView = null }
     }
 
     private fun toggleExpandedPanel() {
@@ -143,10 +149,10 @@ class FloatingHudManager(
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(36, 32, 36, 32)
-            elevation = 24f
+            elevation = 32f
             background = GradientDrawable().apply {
                 cornerRadius = 36f
-                setColor(Color.parseColor("#F5151B26"))
+                setColor(Color.parseColor("#F7151B26"))
                 setStroke(5, Color.parseColor("#F5B041"))
             }
         }
@@ -195,7 +201,7 @@ class FloatingHudManager(
         }
         val btnPause = makeHudButton("Pause/Play", "#D68910") {
             val paused = onTogglePause()
-            bubbleIcon?.text = if (paused) "⏸" else "🎯"
+            bubbleIcon?.text = if (paused) "⏸ PAUSED" else "🎯 RADAR ON"
         }
         val btnCrop = makeHudButton("Set Crop Box", "#2980B9") {
             toggleExpandedPanel()
@@ -239,7 +245,7 @@ class FloatingHudManager(
         }
 
         val box = FrameLayout(context).apply {
-            elevation = 25f
+            elevation = 35f
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#442ECC71"))
                 setStroke(6, Color.parseColor("#2ECC71"))
@@ -322,7 +328,7 @@ class FloatingHudManager(
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP
-            y = 30
+            y = 20
             applyCutoutMode(this)
         }
 
