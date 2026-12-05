@@ -1,0 +1,63 @@
+name: Build & Publish LootSiren CoC Release
+
+on:
+  push:
+    branches: [ main ]
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build Debug & Release APKs
+        run: ./gradlew assembleDebug assembleRelease
+
+      - name: Rename APKs for Release
+        run: |
+          mkdir -p release_apks
+          cp app/build/outputs/apk/release/app-release.apk release_apks/LootSiren-CoC-Release.apk
+          cp app/build/outputs/apk/debug/app-debug.apk release_apks/LootSiren-CoC-Debug.apk
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: CoC-Loot-Siren-APKs
+          path: release_apks/*.apk
+
+      - name: Publish Official GitHub Release (v1.2)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.2
+          name: "LootSiren CoC v1.2 (120Hz Liquid UI + Anti-Game-Booster Shield)"
+          body: |
+            ### 🚀 What's New in LootSiren CoC v1.2
+            - ⚡ **120Hz / 120FPS Native Display Lock** for ultra-smooth HUD & navigation
+            - 🌊 **3D Liquid Water Physics Sliders (2L – 10L+)** & 3D Water-Drop Toggle Switches
+            - 🛡️ **Anti-Game-Booster Overlay Shield** (Samsung Game Booster / Xiaomi Game Turbo bypass)
+            - 📊 **Persistent Stats & Logs** + Working Top Notification Controls
+            - 🔧 **10 Maintenance Screen Features** + Mandatory Post-Maintenance Changelog & Guided Tour
+          files: |
+            release_apks/LootSiren-CoC-Release.apk
+            release_apks/LootSiren-CoC-Debug.apk
+          prerelease: false
+          draft: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
