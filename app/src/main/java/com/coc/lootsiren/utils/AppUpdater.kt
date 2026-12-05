@@ -1,27 +1,40 @@
 package com.coc.lootsiren.utils
 
-import android.app.DownloadManager
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.net.Uri
-import android.os.Build
 import android.os.Environment
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 
 data class UpdateInfo(
     val hasUpdate: Boolean,
     val latestVersion: String,
     val releaseNotes: String,
     val apkDownloadUrl: String
+)
+
+data class DownloadProgressState(
+    val isDownloading: Boolean = false,
+    val progress: Float = 0f,
+    val percent: Int = 0,
+    val speedText: String = "0 KB/s",
+    val sizeText: String = "Connecting...",
+    val errorText: String? = null
 )
 
 object AppUpdater {
@@ -32,6 +45,10 @@ object AppUpdater {
         "https://raw.githubusercontent.com/jaytailor9395/CoC-Loot-Siren/main/remote_config.json"
     const val DIRECT_APK_FALLBACK =
         "https://github.com/jaytailor9395/CoC-Loot-Siren/releases/latest/download/LootSiren-CoC-Release.apk"
+
+    private val updaterScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _downloadState = MutableStateFlow(DownloadProgressState())
+    val downloadState: StateFlow<DownloadProgressState> = _downloadState.asStateFlow()
 
     suspend fun checkForUpdate(): UpdateInfo = withContext(Dispatchers.IO) {
         try {
@@ -54,7 +71,7 @@ object AppUpdater {
                         notesBuilder.append(arr.optString(i)).append("\n")
                     }
                 }
-                val notes = notesBuilder.toString().trim().ifBlank { "Latest LootSiren CoC v$latest performance & radar upgrades." }
+                val notes = notesBuilder.toString().trim().ifBlank { "Latest LootSiren CoC v$latest upgrades." }
                 return@withContext UpdateInfo(
                     hasUpdate = isNewerVersion(latest, CURRENT_VERSION),
                     latestVersion = latest,
@@ -120,49 +137,132 @@ object AppUpdater {
         }
     }
 
-    // Downloads APK directly via Android DownloadManager & opens Package Installer immediately (No Browser/GitHub Page!)
     fun downloadAndInstallDirect(context: Context, rawApkUrl: String = DIRECT_APK_FALLBACK) {
+        if (_downloadState.value.isDownloading) return
         val appCtx = context.applicationContext
         val cleanUrl = if (rawApkUrl.endsWith(".apk", ignoreCase = true)) rawApkUrl else DIRECT_APK_FALLBACK
-        try {
-            val fileName = "LootSiren-CoC-Update.apk"
-            val destFile = File(appCtx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), fileName)
-            if (destFile.exists()) destFile.delete()
 
-            val dm = appCtx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-            val request = DownloadManager.Request(Uri.parse(cleanUrl)).apply {
-                setTitle("LootSiren CoC Update")
-                setDescription("Downloading direct APK update...")
-                setMimeType("application/vnd.android.package-archive")
-                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                setDestinationInExternalFilesDir(appCtx, Environment.DIRECTORY_DOWNLOADS, fileName)
-                setAllowedOverMetered(true)
-                setAllowedOverRoaming(true)
-            }
+        _downloadState.value = DownloadProgressState(
+            isDownloading = true,
+            progress = 0.02f,
+            percent = 0,
+            speedText = "Starting...",
+            sizeText = "Connecting to server...",
+            errorText = null
+        )
 
-            val downloadId = dm.enqueue(request)
-            Toast.makeText(appCtx, "Downloading APK directly... Installer will open automatically!", Toast.LENGTH_LONG).show()
+        updaterScope.launch {
+            try {
+                val destDir = appCtx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: appCtx.cacheDir
+                val destFile = File(destDir, "LootSiren-CoC-Update.apk")
+                if (destFile.exists()) destFile.delete()
 
-            val receiver = object : BroadcastReceiver() {
-                override fun onReceive(ctx: Context, intent: Intent) {
-                    val id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
-                    if (id == downloadId) {
-                        try { appCtx.unregisterReceiver(this) } catch (_: Exception) {}
-                        installDownloadedApk(appCtx, destFile)
+                var currentUrl = cleanUrl
+                var conn: HttpURLConnection
+                var redirects = 0
+                while (true) {
+                    conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                        instanceFollowRedirects = false
+                        connectTimeout = 10000
+                        readTimeout = 15000
+                        setRequestProperty("User-Agent", "LootSiren-Updater")
+                    }
+                    val code = conn.responseCode
+                    if (code in 301..308 && redirects < 6) {
+                        val loc = conn.getHeaderField("Location") ?: break
+                        currentUrl = URL(URL(currentUrl), loc).toString()
+                        redirects++
+                    } else {
+                        break
                     }
                 }
-            }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                appCtx.registerReceiver(receiver, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE), Context.RECEIVER_EXPORTED)
-            } else {
-                @Suppress("UnspecifiedRegisterReceiverFlag")
-                appCtx.registerReceiver(receiver, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE))
+                if (conn.responseCode !in 200..299) {
+                    _downloadState.value = DownloadProgressState(
+                        isDownloading = false,
+                        errorText = "Server returned HTTP ${conn.responseCode}"
+                    )
+                    return@launch
+                }
+
+                val totalBytes = conn.contentLengthLong
+                var downloadedBytes = 0L
+                var lastTickMs = SystemClock.elapsedRealtime()
+                var lastTickBytes = 0L
+                var currentSpeed = "0 KB/s"
+
+                conn.inputStream.use { input ->
+                    FileOutputStream(destFile).use { output ->
+                        val buffer = ByteArray(16 * 1024)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            output.write(buffer, 0, read)
+                            downloadedBytes += read
+
+                            val now = SystemClock.elapsedRealtime()
+                            val elapsed = now - lastTickMs
+                            if (elapsed >= 250L) {
+                                val bytesPerSec = ((downloadedBytes - lastTickBytes) * 1000.0) / elapsed
+                                currentSpeed = formatSpeed(bytesPerSec)
+                                lastTickMs = now
+                                lastTickBytes = downloadedBytes
+
+                                val frac = if (totalBytes > 0L) {
+                                    (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                                } else 0.5f
+                                val pct = (frac * 100).toInt()
+                                val sizeLabel = if (totalBytes > 0L) {
+                                    "${formatMb(downloadedBytes)} / ${formatMb(totalBytes)}"
+                                } else {
+                                    formatMb(downloadedBytes)
+                                }
+
+                                _downloadState.value = DownloadProgressState(
+                                    isDownloading = true,
+                                    progress = frac,
+                                    percent = pct,
+                                    speedText = currentSpeed,
+                                    sizeText = sizeLabel,
+                                    errorText = null
+                                )
+                            }
+                        }
+                        output.flush()
+                    }
+                }
+
+                _downloadState.value = DownloadProgressState(
+                    isDownloading = false,
+                    progress = 1f,
+                    percent = 100,
+                    speedText = "Completed",
+                    sizeText = formatMb(downloadedBytes),
+                    errorText = null
+                )
+
+                withContext(Dispatchers.Main) {
+                    installDownloadedApk(appCtx, destFile)
+                }
+            } catch (e: Exception) {
+                _downloadState.value = DownloadProgressState(
+                    isDownloading = false,
+                    errorText = "Download error: ${e.localizedMessage ?: "Network interrupted"}"
+                )
             }
-        } catch (e: Exception) {
-            Toast.makeText(appCtx, "Download failed: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
+
+    private fun formatSpeed(bytesPerSec: Double): String {
+        return when {
+            bytesPerSec >= 1024.0 * 1024.0 -> String.format(Locale.US, "%.2f MB/s", bytesPerSec / (1024.0 * 1024.0))
+            bytesPerSec >= 1024.0 -> String.format(Locale.US, "%.0f KB/s", bytesPerSec / 1024.0)
+            else -> "${bytesPerSec.toInt()} B/s"
+        }
+    }
+
+    private fun formatMb(bytes: Long): String =
+        String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
 
     private fun installDownloadedApk(context: Context, apkFile: File) {
         try {
@@ -174,7 +274,7 @@ object AppUpdater {
             }
             context.startActivity(installIntent)
         } catch (e: Exception) {
-            Toast.makeText(context, "Tap notification to install downloaded APK.", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "Installer error: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 

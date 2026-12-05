@@ -519,3 +519,107 @@ fun LiquidWater3DActionButton(
         )
     }
 }
+
+@Composable
+fun LiquidWaterDownloadProgressCard(
+    progress: Float,
+    percent: Int,
+    speedText: String,
+    sizeText: String,
+    accentColor: Color = Color(0xFF2ECC71)
+) {
+    val animatedFill by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = 200f),
+        label = "dlLiquidFill"
+    )
+    val infiniteTransition = rememberInfiniteTransition(label = "dlWaveAnim")
+    val wavePhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(1300, easing = LinearEasing)),
+        label = "dlWavePhase"
+    )
+
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF0E141F)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.3.dp, accentColor.copy(alpha = 0.65f), RoundedCornerShape(18.dp))
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("⚡ $speedText", color = Color(0xFFF5B041), fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                Text(sizeText, color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text("$percent%", color = accentColor, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(17.dp))
+                    .background(Color(0xFF080B12))
+                    .border(1.dp, accentColor.copy(alpha = 0.5f), RoundedCornerShape(17.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val w = size.width
+                    val h = size.height
+                    val fillW = w * animatedFill
+
+                    if (fillW > 2f) {
+                        val backWave = Path().apply {
+                            moveTo(0f, h)
+                            lineTo(0f, 0f)
+                            for (i in 0..24) {
+                                val y = (i / 24f) * h
+                                val wx = fillW + sin((y / h) * 2f * PI + wavePhase + 1.4f).toFloat() * 7f
+                                lineTo(wx.coerceIn(0f, w), y)
+                            }
+                            lineTo(0f, h)
+                            close()
+                        }
+                        drawPath(backWave, color = accentColor.copy(alpha = 0.35f))
+
+                        val frontWave = Path().apply {
+                            moveTo(0f, h)
+                            lineTo(0f, 0f)
+                            for (i in 0..24) {
+                                val y = (i / 24f) * h
+                                val wx = fillW + sin((y / h) * 2f * PI + wavePhase).toFloat() * 6f
+                                lineTo(wx.coerceIn(0f, w), y)
+                            }
+                            lineTo(0f, h)
+                            close()
+                        }
+                        drawPath(
+                            frontWave,
+                            brush = Brush.horizontalGradient(listOf(Color(0xFF27AE60), accentColor, Color(0xFFF5B041)))
+                        )
+
+                        // 3D Glass Highlight Line
+                        drawRoundRect(
+                            brush = Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.Transparent)),
+                            topLeft = Offset(10f, 4f),
+                            size = Size((fillW - 16f).coerceAtLeast(0f), h * 0.24f),
+                            cornerRadius = CornerRadius(8f, 8f)
+                        )
+                    }
+                }
+                Text(
+                    if (percent >= 100) "OPENING INSTALLER..." else "DOWNLOADING UPDATE • $percent%",
+                    color = Color.White,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 11.sp,
+                    letterSpacing = 0.6.sp
+                )
+            }
+        }
+    }
+}
