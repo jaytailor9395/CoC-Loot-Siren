@@ -1,17 +1,17 @@
 package com.coc.lootsiren.ui.components
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,267 +24,91 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.coc.lootsiren.ui.theme.ObsidianBg
 import com.coc.lootsiren.ui.theme.TextPrimary
 import com.coc.lootsiren.ui.theme.TextSecondary
-import com.coc.lootsiren.utils.AppUtils
 import kotlin.math.PI
 import kotlin.math.sin
 
 @Composable
-fun LiquidWaterLootSlider(
-    title: String,
-    value: Int,
-    minVal: Int = 200_000,
-    maxVal: Int = 1_200_000,
-    step: Int = 50_000,
-    waterColor: Color,
-    tickLabels: List<String> = listOf("2L", "4L", "6L", "8L", "10L", "10L+"),
-    onValueChange: (Int) -> Unit
+fun LiquidWater3DSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    width: Dp = 64.dp,
+    height: Dp = 34.dp,
+    accentColor: Color = Color(0xFF2ECC71)
 ) {
-    val fraction = ((value - minVal).toFloat() / (maxVal - minVal).coerceAtLeast(1)).coerceIn(0f, 1f)
-    val animatedFraction by animateFloatAsState(
-        targetValue = fraction,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 260f),
-        label = "liquidLevel"
+    val fillTarget = if (checked) 1f else 0f
+    val animatedFill by animateFloatAsState(
+        targetValue = fillTarget,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 240f),
+        label = "switchFill"
     )
-
-    val infiniteTransition = rememberInfiniteTransition(label = "waveAnim")
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) width - height + 4.dp else 4.dp,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 280f),
+        label = "switchThumb"
+    )
+    val infiniteTransition = rememberInfiniteTransition(label = "switchWave")
     val wavePhase by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "wavePhase"
-    )
-
-    var trackWidthPx by remember { mutableFloatStateOf(1f) }
-
-    fun updateFromOffsetX(offsetX: Float) {
-        val ratio = (offsetX / trackWidthPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
-        val raw = minVal + ratio * (maxVal - minVal)
-        val snapped = ((raw / step).toInt() * step).coerceIn(minVal, maxVal)
-        onValueChange(snapped)
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(title, color = TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50.dp))
-                    .background(waterColor.copy(alpha = 0.18f))
-                    .border(1.dp, waterColor.copy(alpha = 0.6f), RoundedCornerShape(50.dp))
-                    .padding(horizontal = 10.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    if (value >= 1_050_000 && maxVal == 1_200_000) "10L+ (${AppUtils.formatCompact(value)})"
-                    else AppUtils.formatCompact(value),
-                    color = waterColor,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 13.sp
-                )
-            }
-        }
-
-        // Top Milestone Labels: 2 Lakh | 4 Lakh | 6 Lakh | 8 Lakh | 10 Lakh | 10 Lakh+
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            tickLabels.forEachIndexed { idx, label ->
-                val tickThreshold = idx.toFloat() / (tickLabels.size - 1).coerceAtLeast(1)
-                val active = animatedFraction >= tickThreshold - 0.05f
-                Text(
-                    text = label,
-                    color = if (active) waterColor else TextSecondary.copy(alpha = 0.65f),
-                    fontSize = 10.5.sp,
-                    fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Medium
-                )
-            }
-        }
-
-        // 3D Real-Physics Liquid Wave Tube
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(34.dp)
-                .onSizeChanged { trackWidthPx = it.width.toFloat() }
-                .clip(RoundedCornerShape(17.dp))
-                .background(Color(0xFF0A0E16))
-                .border(1.dp, waterColor.copy(alpha = 0.45f), RoundedCornerShape(17.dp))
-                .pointerInput(minVal, maxVal) {
-                    detectTapGestures { offset -> updateFromOffsetX(offset.x) }
-                }
-                .pointerInput(minVal, maxVal) {
-                    detectHorizontalDragGestures { change, _ ->
-                        change.consume()
-                        updateFromOffsetX(change.position.x)
-                    }
-                }
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val w = size.width
-                val h = size.height
-                val fillW = w * animatedFraction
-
-                val clipR = Path().apply {
-                    addRoundRect(
-                        androidx.compose.ui.geometry.RoundRect(
-                            left = 0f, top = 0f, right = w, bottom = h,
-                            cornerRadius = CornerRadius(h / 2f, h / 2f)
-                        )
-                    )
-                }
-
-                clipPath(clipR) {
-                    if (fillW > 2f) {
-                        // Back deeper wave
-                        val backWave = Path().apply {
-                            moveTo(0f, h)
-                            lineTo(0f, 0f)
-                            val steps = 28
-                            for (i in 0..steps) {
-                                val y = (i.toFloat() / steps) * h
-                                val waveX = fillW + sin((y / h) * 2f * PI + wavePhase + 1.4f).toFloat() * 7f
-                                lineTo(waveX.coerceIn(0f, w), y)
-                            }
-                            lineTo(0f, h)
-                            close()
-                        }
-                        drawPath(
-                            path = backWave,
-                            color = waterColor.copy(alpha = 0.35f)
-                        )
-
-                        // Front glossy 3D liquid wave
-                        val frontWave = Path().apply {
-                            moveTo(0f, h)
-                            lineTo(0f, 0f)
-                            val steps = 28
-                            for (i in 0..steps) {
-                                val y = (i.toFloat() / steps) * h
-                                val waveX = fillW + sin((y / h) * 2f * PI + wavePhase).toFloat() * 6f
-                                lineTo(waveX.coerceIn(0f, w), y)
-                            }
-                            lineTo(0f, h)
-                            close()
-                        }
-                        drawPath(
-                            path = frontWave,
-                            brush = Brush.verticalGradient(
-                                listOf(
-                                    waterColor.copy(alpha = 0.95f),
-                                    waterColor.copy(alpha = 0.65f),
-                                    waterColor.copy(alpha = 0.90f)
-                                )
-                            )
-                        )
-
-                        // 3D Top Glass Specular Reflection Line
-                        drawRoundRect(
-                            brush = Brush.horizontalGradient(
-                                listOf(Color.White.copy(alpha = 0.42f), Color.Transparent)
-                            ),
-                            topLeft = Offset(8f, 4f),
-                            size = Size((fillW - 14f).coerceAtLeast(0f), h * 0.24f),
-                            cornerRadius = CornerRadius(10f, 10f)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun LiquidWater3DSwitch(
-    checked: Boolean,
-    accentColor: Color,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    val thumbProgress by animateFloatAsState(
-        targetValue = if (checked) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = 320f),
-        label = "waterSwitchSpring"
-    )
-    val trackBg by animateColorAsState(
-        targetValue = if (checked) accentColor.copy(alpha = 0.32f) else Color(0xFF141A24),
-        label = "waterSwitchBg"
-    )
-
-    val infiniteTransition = rememberInfiniteTransition(label = "switchWave")
-    val phase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing)),
-        label = "switchWavePhase"
+        animationSpec = infiniteRepeatable(tween(1500, easing = LinearEasing)),
+        label = "switchPhase"
     )
 
     Box(
-        modifier = Modifier
-            .width(58.dp)
-            .height(32.dp)
+        modifier = modifier
+            .width(width)
+            .height(height)
             .clip(CircleShape)
-            .background(trackBg)
+            .background(Color(0xFF0C121D))
             .border(
                 1.2.dp,
-                if (checked) accentColor else Color.White.copy(alpha = 0.18f),
+                if (checked) accentColor.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.16f),
                 CircleShape
             )
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { onCheckedChange(!checked) }
-            .padding(3.dp),
+            .clickable { onCheckedChange(!checked) },
         contentAlignment = Alignment.CenterStart
     ) {
-        // Liquid wave fill inside toggle capsule
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val fillWidth = size.width * thumbProgress
-            if (fillWidth > 2f) {
+            val w = size.width
+            val h = size.height
+            val fillW = w * animatedFill
+            if (fillW > 2f) {
                 val p = Path().apply {
-                    moveTo(0f, size.height)
+                    moveTo(0f, h)
                     lineTo(0f, 0f)
                     for (i in 0..16) {
-                        val y = (i / 16f) * size.height
-                        val wx = fillWidth + sin((y / size.height) * 2f * PI + phase).toFloat() * 3.5f
-                        lineTo(wx.coerceIn(0f, size.width), y)
+                        val y = (i / 16f) * h
+                        val wx = fillW + sin((y / h) * 2f * PI + wavePhase).toFloat() * 4f
+                        lineTo(wx.coerceIn(0f, w), y)
                     }
-                    lineTo(0f, size.height)
+                    lineTo(0f, h)
                     close()
                 }
-                drawPath(p, color = accentColor.copy(alpha = 0.45f))
+                drawPath(p, color = accentColor.copy(alpha = 0.35f))
             }
         }
 
-        // 3D Glossy Water-Drop Thumb
         Box(
             modifier = Modifier
-                .offset(x = (26f * thumbProgress).dp)
-                .size(26.dp)
-                .shadow(6.dp, CircleShape, spotColor = accentColor)
+                .offset(x = thumbOffset)
+                .size(height - 8.dp)
+                .shadow(6.dp, CircleShape, spotColor = if (checked) accentColor else Color.Black)
                 .clip(CircleShape)
                 .background(
                     Brush.radialGradient(
-                        colors = if (checked) listOf(Color.White, accentColor)
-                        else listOf(Color(0xFFBDC3C7), Color(0xFF566573)),
-                        center = Offset(10f, 8f),
-                        radius = 34f
+                        listOf(
+                            Color.White,
+                            if (checked) accentColor else Color(0xFF7F8C8D)
+                        )
                     )
                 )
         )
@@ -293,129 +117,72 @@ fun LiquidWater3DSwitch(
 
 @Composable
 fun LiquidWaterAdminBroadcastBanner(
-    title: String,
     message: String,
-    accentColor: Color = Color(0xFFF5B041)
+    accentColor: Color = Color(0xFFF5B041),
+    onDismiss: (() -> Unit)? = null
 ) {
-    if (message.isBlank()) return
-
-    val infiniteTransition = rememberInfiniteTransition(label = "broadcastLiquid")
+    val infiniteTransition = rememberInfiniteTransition(label = "broadcastWater")
     val wavePhase by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "broadcastWavePhase"
-    )
-    val sloshShift by infiniteTransition.animateFloat(
-        initialValue = -6f,
-        targetValue = 6f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "broadcastSlosh"
+        animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing)),
+        label = "broadcastPhase"
     )
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(14.dp, RoundedCornerShape(18.dp), spotColor = accentColor)
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color(0xFF0C111B))
-            .border(
-                1.3.dp,
-                Brush.horizontalGradient(listOf(accentColor, Color(0xFF2ECC71), accentColor)),
-                RoundedCornerShape(18.dp)
-            )
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF121826))
+            .border(1.2.dp, accentColor.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
     ) {
-        // Real-time 3D liquid water slosh background inside the broadcast card
         Canvas(modifier = Modifier.matchParentSize()) {
             val w = size.width
             val h = size.height
-            val baseWaterLevel = h * 0.42f + sloshShift
-
-            val backWave = Path().apply {
+            val waterY = h * 0.62f
+            val p = Path().apply {
                 moveTo(0f, h)
-                val steps = 36
-                for (i in 0..steps) {
-                    val x = (i.toFloat() / steps) * w
-                    val y = baseWaterLevel + sin((x / w) * 2.5f * PI + wavePhase + 1.3f).toFloat() * 7f
-                    lineTo(x, y.coerceIn(0f, h))
+                for (i in 0..28) {
+                    val x = (i / 28f) * w
+                    val y = waterY + sin((x / w) * 2.2f * PI + wavePhase).toFloat() * 5f
+                    lineTo(x, y)
                 }
                 lineTo(w, h)
                 close()
             }
-            drawPath(backWave, color = accentColor.copy(alpha = 0.14f))
-
-            val frontWave = Path().apply {
-                moveTo(0f, h)
-                val steps = 36
-                for (i in 0..steps) {
-                    val x = (i.toFloat() / steps) * w
-                    val y = baseWaterLevel + 4f + sin((x / w) * 2.5f * PI + wavePhase).toFloat() * 6f
-                    lineTo(x, y.coerceIn(0f, h))
-                }
-                lineTo(w, h)
-                close()
-            }
-            drawPath(
-                frontWave,
-                brush = Brush.verticalGradient(
-                    listOf(
-                        accentColor.copy(alpha = 0.26f),
-                        Color(0xFF2ECC71).copy(alpha = 0.16f),
-                        Color.Transparent
-                    )
-                )
-            )
-
-            // 3D Top Glass Specular Rim Highlight
-            drawRoundRect(
-                brush = Brush.horizontalGradient(
-                    listOf(Color.White.copy(alpha = 0.25f), Color.Transparent, Color.White.copy(alpha = 0.20f))
-                ),
-                topLeft = Offset(12f, 3f),
-                size = Size((w - 24f).coerceAtLeast(0f), 4f),
-                cornerRadius = CornerRadius(4f, 4f)
-            )
+            drawPath(p, color = accentColor.copy(alpha = 0.16f))
         }
 
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 11.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50.dp))
-                        .background(accentColor.copy(alpha = 0.24f))
-                        .border(1.dp, accentColor.copy(alpha = 0.7f), RoundedCornerShape(50.dp))
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        "📢 ${title.ifBlank { "ADMIN BROADCAST" }}",
-                        color = accentColor,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.8.sp
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                Text("LIVE", color = Color(0xFF2ECC71), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(accentColor.copy(alpha = 0.2f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.Campaign, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp))
             }
-
-            Text(
-                text = message,
-                color = TextPrimary,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                lineHeight = 17.sp
-            )
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text("ADMIN BROADCAST", color = accentColor, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp)
+                Text(message, color = TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
+            if (onDismiss != null) {
+                Icon(
+                    Icons.Default.Close,
+                    contentDescription = "Dismiss",
+                    tint = TextSecondary,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clickable { onDismiss() }
+                )
+            }
         }
     }
 }
@@ -432,10 +199,7 @@ fun LiquidWater3DActionButton(
     val wavePhase by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1700, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
+        animationSpec = infiniteRepeatable(tween(1700, easing = LinearEasing)),
         label = "btnPhase"
     )
     val fillTarget = if (enabled) 1f else 0.28f
@@ -444,7 +208,6 @@ fun LiquidWater3DActionButton(
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 240f),
         label = "btnFill"
     )
-
     val activeColor = if (enabled) primaryColor else Color(0xFF566573)
 
     Box(
@@ -499,7 +262,6 @@ fun LiquidWater3DActionButton(
                 )
             )
 
-            // 3D Glossy Top Specular Highlight
             drawRoundRect(
                 brush = Brush.horizontalGradient(
                     listOf(Color.White.copy(alpha = 0.38f), Color.Transparent, Color.White.copy(alpha = 0.25f))
@@ -521,7 +283,6 @@ fun LiquidWater3DActionButton(
 }
 
 @Composable
-
 fun LiquidWaterDownloadProgressCard(
     progress: Float,
     percent: Int,

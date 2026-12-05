@@ -38,7 +38,7 @@ data class DownloadProgressState(
 )
 
 object AppUpdater {
-    const val CURRENT_VERSION = "1.6"
+    const val CURRENT_VERSION = "1.7"
     private const val GITHUB_API_LATEST =
         "https://api.github.com/repos/jaytailor9395/CoC-Loot-Siren/releases/latest"
     private const val RAW_CONFIG_URL =
