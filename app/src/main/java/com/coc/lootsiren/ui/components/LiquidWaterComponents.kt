@@ -832,6 +832,7 @@ fun Mandatory3DWaterSphereHero(
 }
 
 
+
 @Composable
 fun LiquidWaterLootSlider(
     title: String,
@@ -841,8 +842,8 @@ fun LiquidWaterLootSlider(
     waterColor: Color,
     tickLabels: List<String>,
     step: Int = 50000,
-    onValueChange: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onValueChange: (Int) -> Unit
 ) {
     val span = (maxVal - minVal).coerceAtLeast(1)
     val safeStep = step.coerceAtLeast(1)
