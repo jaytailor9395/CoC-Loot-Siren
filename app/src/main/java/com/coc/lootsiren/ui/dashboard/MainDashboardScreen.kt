@@ -120,7 +120,8 @@ fun MainDashboardScreen(prefs: PrefsManager) {
                 putExtra(LootScannerService.EXTRA_RESULT_CODE, result.resultCode)
                 putExtra(LootScannerService.EXTRA_DATA, result.data)
             }
-            context.startForegroundService(svcIntent)
+            com.coc.lootsiren.ui.overlay.GlobalHudHolder.showImmediately(context)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) context.startForegroundService(svcIntent) else context.startService(svcIntent)
 
             val launched = AppUtils.launchCoCOnly(context)
             if (!launched) {

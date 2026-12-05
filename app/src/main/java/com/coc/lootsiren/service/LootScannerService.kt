@@ -25,6 +25,7 @@ import com.coc.lootsiren.data.PrefsManager
 import com.coc.lootsiren.ocr.LootOcrEngine
 import com.coc.lootsiren.ocr.ParsedLoot
 import com.coc.lootsiren.ui.overlay.FloatingHudManager
+import com.coc.lootsiren.ui.overlay.GlobalHudHolder
 import com.coc.lootsiren.utils.AppUtils
 import com.coc.lootsiren.utils.SirenAudioEngine
 import kotlinx.coroutines.*
@@ -51,7 +52,6 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
     private var isPaused = false
     private var lastWidth = 0
     private var lastHeight = 0
-    private var lastActivityTime = System.currentTimeMillis()
     private var lastFrameSig = ""
     private var lastAlertedSig = ""
 
@@ -71,17 +71,17 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
     override fun onCreate() {
         super.onCreate()
         isRunning = true
-        prefs = PrefsManager(this)
-        sirenEngine = SirenAudioEngine(this)
-        tts = TextToSpeech(this, this)
+        prefs = PrefsManager(applicationContext)
+        sirenEngine = SirenAudioEngine(applicationContext)
+        tts = TextToSpeech(applicationContext, this)
         LootHistoryStore.resetSession()
 
-        hud = FloatingHudManager(
-            context = this,
+        GlobalHudHolder.destroy()
+        hud = GlobalHudHolder.getOrCreate(
+            context = applicationContext,
             prefs = prefs,
             onTogglePause = {
                 isPaused = !isPaused
-                lastActivityTime = System.currentTimeMillis()
                 isPaused
             },
             onStopSiren = { stopAlerts() },
@@ -106,18 +106,18 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         rebuildVirtualDisplayIfSizeChanged()
-        // Recreate overlay cleanly when rotating Portrait -> Landscape (CoC)
         hud.showBubble(forceRecreate = true)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startForegroundNotification()
+
         if (intent?.action == ACTION_STOP) {
             stopSelf()
             return START_NOT_STICKY
         }
 
-        startForegroundNotification()
-        hud.showBubble(forceRecreate = (intent?.action == ACTION_SHOW_HUD))
+        hud.showBubble(forceRecreate = true)
 
         if (intent?.action == ACTION_SHOW_HUD) return START_STICKY
 
@@ -140,9 +140,11 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
     private fun startForegroundNotification() {
         val channelId = "coc_loot_scanner_channel"
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(
-            NotificationChannel(channelId, "CoC Live Loot Scanner", NotificationManager.IMPORTANCE_LOW)
-        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            nm.createNotificationChannel(
+                NotificationChannel(channelId, "CoC Live Loot Scanner", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
 
         val showHudIntent = PendingIntent.getService(
             this, 1,
@@ -157,7 +159,7 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
 
         val notif = NotificationCompat.Builder(this, channelId)
             .setContentTitle("🎯 LootSiren CoC Active")
-            .setContentText("Tap 'Show Overlay' to bring floating pill on top")
+            .setContentText("Overlay running • Tap 'Show Overlay' if hidden")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentIntent(openAppIntent)
             .addAction(android.R.drawable.ic_menu_view, "Show Overlay", showHudIntent)
@@ -225,7 +227,6 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
                 val sig = "${loot.gold}-${loot.elixir}"
                 if (sig != lastFrameSig && (loot.gold > 0 || loot.elixir > 0)) {
                     lastFrameSig = sig
-                    lastActivityTime = System.currentTimeMillis()
                 }
 
                 LootHistoryStore.recordScan(loot.gold, loot.elixir)
@@ -281,7 +282,9 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, "CoC_Jackpot_${System.currentTimeMillis()}.jpg")
                 put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/CoCLootSiren")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/CoCLootSiren")
+                }
             }
             val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
             uri?.let {
@@ -316,7 +319,12 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
                 2 -> longArrayOf(0, 800, 200)
                 else -> longArrayOf(0, 400, 200, 400)
             }
-            vib?.vibrate(VibrationEffect.createWaveform(pattern, 0))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vib?.vibrate(VibrationEffect.createWaveform(pattern, 0))
+            } else {
+                @Suppress("DEPRECATION")
+                vib?.vibrate(pattern, 0)
+            }
         }
 
         if (config.flashEnabled) {
@@ -342,7 +350,7 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
     override fun onDestroy() {
         isRunning = false
         stopAlerts()
-        hud.destroyAll()
+        GlobalHudHolder.destroy()
         serviceScope.cancel()
         virtualDisplay?.release()
         imageReader?.close()
