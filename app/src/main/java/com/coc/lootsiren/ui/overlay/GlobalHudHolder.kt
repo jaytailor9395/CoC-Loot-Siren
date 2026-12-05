@@ -32,6 +32,12 @@ object GlobalHudHolder {
         hud.showBubble(forceRecreate = true)
     }
 
+    fun ensureVisible(context: Context) {
+        val prefs = PrefsManager(context.applicationContext)
+        val hud = getOrCreate(context.applicationContext, prefs)
+        hud.showBubble(forceRecreate = false)
+    }
+
     fun destroy() {
         hudInstance?.destroyAll()
         hudInstance = null

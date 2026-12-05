@@ -719,10 +719,10 @@ private fun ProSettingsTabContent(config: LootConfig, prefs: PrefsManager) {
             }
 
             OutlinedButton(
-                onClick = { AppUtils.openAppDetailsSettings(context) },
+                onClick = { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("📱 Open App Permissions (Xiaomi/Vivo Pop-up)", color = TextPrimary)
+                Text("🛡️ Enable Anti-Game-Booster Overlay Shield (100% Force On Top)", color = com.coc.lootsiren.ui.theme.EmeraldGreen)
             }
 
             OutlinedButton(
