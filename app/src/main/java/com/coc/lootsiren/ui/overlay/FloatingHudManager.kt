@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.*
 import android.widget.*
 import com.coc.lootsiren.data.LootConfig
@@ -24,9 +26,11 @@ class FloatingHudManager(
     private val onStopService: () -> Unit
 ) {
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(Dispatchers.Main)
 
     private var bubbleView: View? = null
+    private var bubbleParams: WindowManager.LayoutParams? = null
     private var panelView: View? = null
     private var cropBoxView: View? = null
     private var alarmBannerView: View? = null
@@ -40,6 +44,7 @@ class FloatingHudManager(
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
         WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
         WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
         WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
 
     private fun applyCutoutMode(params: WindowManager.LayoutParams) {
@@ -51,81 +56,103 @@ class FloatingHudManager(
 
     fun updateConfig(config: LootConfig) {
         currentConfig = config
-        bubbleIcon?.alpha = config.bubbleAlpha
-        targetSummaryText?.text =
-            "Target: G ${AppUtils.formatCompact(config.minGold)} | E ${AppUtils.formatCompact(config.minElixir)} | D ${AppUtils.formatCompact(config.minDark)}"
+        mainHandler.post {
+            bubbleIcon?.alpha = config.bubbleAlpha
+            targetSummaryText?.text =
+                "Target: G ${AppUtils.formatCompact(config.minGold)} | E ${AppUtils.formatCompact(config.minElixir)} | D ${AppUtils.formatCompact(config.minDark)}"
+        }
     }
 
     fun updateLiveLoot(loot: ParsedLoot, isPaused: Boolean) {
-        bubbleIcon?.text = if (isPaused) "⏸ PAUSED" else "🎯 ${AppUtils.formatCompact(loot.gold)}"
-        liveLootText?.text =
-            "Live: G ${AppUtils.formatCompact(loot.gold)} | E ${AppUtils.formatCompact(loot.elixir)} | D ${AppUtils.formatCompact(loot.darkElixir)}"
+        mainHandler.post {
+            bubbleIcon?.text = if (isPaused) "⏸ PAUSED" else "🎯 ${AppUtils.formatCompact(loot.gold)}"
+            liveLootText?.text =
+                "Live: G ${AppUtils.formatCompact(loot.gold)} | E ${AppUtils.formatCompact(loot.elixir)} | D ${AppUtils.formatCompact(loot.darkElixir)}"
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    fun showBubble() {
-        if (bubbleView != null) {
-            try { bubbleView?.visibility = View.VISIBLE } catch (_: Exception) {}
-            return
-        }
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            baseOverlayFlags(),
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            x = 0
-            y = 18
-            applyCutoutMode(this)
-        }
+    fun showBubble(forceRecreate: Boolean = false) {
+        mainHandler.post {
+            if (!AppUtils.hasOverlayPermission(context)) return@post
 
-        val btn = TextView(context).apply {
-            text = "🎯 RADAR ON"
-            setTextColor(Color.parseColor("#F5B041"))
-            textSize = 13f
-            gravity = Gravity.CENTER
-            setPadding(26, 14, 26, 14)
-            elevation = 30f
-            alpha = currentConfig.bubbleAlpha
-            background = GradientDrawable().apply {
-                cornerRadius = 50f
-                setColor(Color.parseColor("#F20B0E14"))
-                setStroke(4, Color.parseColor("#F5B041"))
+            if (forceRecreate && bubbleView != null) {
+                removeViewSafe(bubbleView)
+                bubbleView = null
+            }
+
+            if (bubbleView != null) {
+                try {
+                    bubbleView?.visibility = View.VISIBLE
+                    bubbleView?.bringToFront()
+                } catch (_: Exception) {}
+                return@post
+            }
+
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                baseOverlayFlags(),
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                x = 240
+                y = 26
+                applyCutoutMode(this)
+            }
+            bubbleParams = params
+
+            val btn = TextView(context).apply {
+                text = "🎯 RADAR ON"
+                setTextColor(Color.parseColor("#F5B041"))
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setPadding(28, 14, 28, 14)
+                elevation = 40f
+                alpha = currentConfig.bubbleAlpha
+                background = GradientDrawable().apply {
+                    cornerRadius = 50f
+                    setColor(Color.parseColor("#F50B0E14"))
+                    setStroke(5, Color.parseColor("#F5B041"))
+                }
+            }
+            bubbleIcon = btn
+
+            var initX = 0; var initY = 0; var touchX = 0f; var touchY = 0f; var moved = false
+
+            btn.setOnTouchListener { _, event ->
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        initX = params.x; initY = params.y
+                        touchX = event.rawX; touchY = event.rawY
+                        moved = false
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = (event.rawX - touchX).toInt()
+                        val dy = (event.rawY - touchY).toInt()
+                        if (kotlin.math.abs(dx) > 10 || kotlin.math.abs(dy) > 10) moved = true
+                        params.x = (initX + dx).coerceAtLeast(0)
+                        params.y = (initY + dy).coerceAtLeast(0)
+                        try { wm.updateViewLayout(btn, params) } catch (_: Exception) {}
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (!moved) toggleExpandedPanel()
+                        true
+                    }
+                    else -> false
+                }
+            }
+
+            bubbleView = btn
+            try {
+                wm.addView(btn, params)
+            } catch (e: Exception) {
+                bubbleView = null
             }
         }
-        bubbleIcon = btn
-
-        var initX = 0; var initY = 0; var touchX = 0f; var touchY = 0f; var moved = false
-
-        btn.setOnTouchListener { _, event ->
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    initX = params.x; initY = params.y
-                    touchX = event.rawX; touchY = event.rawY
-                    moved = false
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = (event.rawX - touchX).toInt()
-                    val dy = (event.rawY - touchY).toInt()
-                    if (kotlin.math.abs(dx) > 10 || kotlin.math.abs(dy) > 10) moved = true
-                    params.x = initX + dx
-                    params.y = (initY + dy).coerceAtLeast(0)
-                    wm.updateViewLayout(btn, params)
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    if (!moved) toggleExpandedPanel()
-                    true
-                }
-                else -> false
-            }
-        }
-
-        bubbleView = btn
-        try { wm.addView(btn, params) } catch (_: Exception) { bubbleView = null }
     }
 
     private fun toggleExpandedPanel() {
@@ -149,16 +176,16 @@ class FloatingHudManager(
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(36, 32, 36, 32)
-            elevation = 32f
+            elevation = 45f
             background = GradientDrawable().apply {
                 cornerRadius = 36f
-                setColor(Color.parseColor("#F7151B26"))
+                setColor(Color.parseColor("#F8151B26"))
                 setStroke(5, Color.parseColor("#F5B041"))
             }
         }
 
         val title = TextView(context).apply {
-            text = "⚔️ CoC Loot HUD"
+            text = "⚔️ LootSiren CoC HUD"
             setTextColor(Color.parseColor("#F5B041"))
             textSize = 17f
             setPadding(0, 0, 0, 12)
@@ -221,7 +248,7 @@ class FloatingHudManager(
         container.addView(actionRow)
 
         panelView = container
-        wm.addView(container, params)
+        try { wm.addView(container, params) } catch (_: Exception) { panelView = null }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -245,7 +272,7 @@ class FloatingHudManager(
         }
 
         val box = FrameLayout(context).apply {
-            elevation = 35f
+            elevation = 45f
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#442ECC71"))
                 setStroke(6, Color.parseColor("#2ECC71"))
@@ -279,7 +306,7 @@ class FloatingHudManager(
                 MotionEvent.ACTION_MOVE -> {
                     params.x = (startX + (e.rawX - rawX)).toInt().coerceIn(0, screenW - params.width)
                     params.y = (startY + (e.rawY - rawY)).toInt().coerceIn(0, screenH - params.height)
-                    wm.updateViewLayout(box, params)
+                    try { wm.updateViewLayout(box, params) } catch (_: Exception) {}
                     true
                 }
                 else -> false
@@ -293,7 +320,7 @@ class FloatingHudManager(
                 MotionEvent.ACTION_MOVE -> {
                     params.width = (startW + (e.rawX - rRawX)).toInt().coerceIn(140, screenW - params.x)
                     params.height = (startH + (e.rawY - rRawY)).toInt().coerceIn(120, screenH - params.y)
-                    wm.updateViewLayout(box, params)
+                    try { wm.updateViewLayout(box, params) } catch (_: Exception) {}
                     true
                 }
                 else -> false
@@ -315,41 +342,45 @@ class FloatingHudManager(
         }
 
         cropBoxView = box
-        wm.addView(box, params)
+        try { wm.addView(box, params) } catch (_: Exception) { cropBoxView = null }
     }
 
     fun showJackpotBanner(loot: ParsedLoot) {
-        if (alarmBannerView != null) return
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            baseOverlayFlags(),
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP
-            y = 20
-            applyCutoutMode(this)
-        }
-
-        val banner = Button(context).apply {
-            text = "🚨 JACKPOT LOOT! G: ${AppUtils.formatCompact(loot.gold)} | E: ${AppUtils.formatCompact(loot.elixir)} [TAP TO STOP]"
-            setTextColor(Color.WHITE)
-            textSize = 14f
-            setPadding(24, 28, 24, 28)
-            setBackgroundColor(Color.parseColor("#E74C3C"))
-            setOnClickListener {
-                onStopSiren()
-                dismissJackpotBanner()
+        mainHandler.post {
+            if (alarmBannerView != null) return@post
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                baseOverlayFlags(),
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP
+                y = 20
+                applyCutoutMode(this)
             }
+
+            val banner = Button(context).apply {
+                text = "🚨 JACKPOT LOOT! G: ${AppUtils.formatCompact(loot.gold)} | E: ${AppUtils.formatCompact(loot.elixir)} [TAP TO STOP]"
+                setTextColor(Color.WHITE)
+                textSize = 14f
+                setPadding(24, 28, 24, 28)
+                setBackgroundColor(Color.parseColor("#E74C3C"))
+                setOnClickListener {
+                    onStopSiren()
+                    dismissJackpotBanner()
+                }
+            }
+            alarmBannerView = banner
+            try { wm.addView(banner, params) } catch (_: Exception) { alarmBannerView = null }
         }
-        alarmBannerView = banner
-        wm.addView(banner, params)
     }
 
     fun dismissJackpotBanner() {
-        removeViewSafe(alarmBannerView)
-        alarmBannerView = null
+        mainHandler.post {
+            removeViewSafe(alarmBannerView)
+            alarmBannerView = null
+        }
     }
 
     private fun makeHudButton(label: String, hexColor: String, onClick: () -> Unit): Button {
@@ -364,10 +395,12 @@ class FloatingHudManager(
     }
 
     fun destroyAll() {
-        removeViewSafe(bubbleView); bubbleView = null
-        removeViewSafe(panelView); panelView = null
-        removeViewSafe(cropBoxView); cropBoxView = null
-        dismissJackpotBanner()
+        mainHandler.post {
+            removeViewSafe(bubbleView); bubbleView = null
+            removeViewSafe(panelView); panelView = null
+            removeViewSafe(cropBoxView); cropBoxView = null
+            removeViewSafe(alarmBannerView); alarmBannerView = null
+        }
     }
 
     private fun removeViewSafe(view: View?) {

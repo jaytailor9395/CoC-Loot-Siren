@@ -91,7 +91,7 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
         serviceScope.launch {
             prefs.configFlow.collect {
                 config = it
-                withContext(Dispatchers.Main) { hud.updateConfig(it) }
+                hud.updateConfig(it)
             }
         }
     }
@@ -106,8 +106,8 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         rebuildVirtualDisplayIfSizeChanged()
-        hud.destroyAll()
-        hud.showBubble()
+        // Recreate overlay cleanly when rotating Portrait -> Landscape (CoC)
+        hud.showBubble(forceRecreate = true)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -117,7 +117,7 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
         }
 
         startForegroundNotification()
-        hud.showBubble()
+        hud.showBubble(forceRecreate = (intent?.action == ACTION_SHOW_HUD))
 
         if (intent?.action == ACTION_SHOW_HUD) return START_STICKY
 
@@ -156,8 +156,8 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
         )
 
         val notif = NotificationCompat.Builder(this, channelId)
-            .setContentTitle("🎯 CoC Loot Siren Active")
-            .setContentText("Scanning live loot • Tap 'Show Overlay' if hidden")
+            .setContentTitle("🎯 LootSiren CoC Active")
+            .setContentText("Tap 'Show Overlay' to bring floating pill on top")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentIntent(openAppIntent)
             .addAction(android.R.drawable.ic_menu_view, "Show Overlay", showHudIntent)
@@ -174,7 +174,6 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
     private fun setupScreenCapture(resultCode: Int, data: Intent) {
         val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         mediaProjection = mpm.getMediaProjection(resultCode, data)?.apply {
-            // REQUIRED on Android 14+ before createVirtualDisplay()
             registerCallback(projectionCallback, Handler(Looper.getMainLooper()))
         }
         rebuildVirtualDisplayIfSizeChanged()
@@ -211,16 +210,9 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
                 delay(config.scanIntervalMs)
                 if (isPaused) continue
 
-                if (config.afkTimeoutMin > 0 &&
-                    System.currentTimeMillis() - lastActivityTime > config.afkTimeoutMin * 60_000L
-                ) {
-                    withContext(Dispatchers.Main) { stopSelf() }
-                    break
-                }
-
                 withContext(Dispatchers.Main) {
                     rebuildVirtualDisplayIfSizeChanged()
-                    hud.showBubble()
+                    hud.showBubble(forceRecreate = false)
                 }
 
                 val pair = captureFullAndCroppedFrame() ?: continue
@@ -237,19 +229,16 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
                 }
 
                 LootHistoryStore.recordScan(loot.gold, loot.elixir)
-
-                withContext(Dispatchers.Main) {
-                    hud.updateLiveLoot(loot, isPaused)
-                }
+                hud.updateLiveLoot(loot, isPaused)
 
                 if (matchesTarget(loot) && sig != lastAlertedSig) {
                     lastAlertedSig = sig
                     LootHistoryStore.addJackpot(loot.gold, loot.elixir, loot.darkElixir)
                     if (config.autoScreenshot) saveJackpotScreenshot(fullBmp)
                     fullBmp.recycle()
-                    withContext(Dispatchers.Main) { triggerAlerts(loot) }
+                    triggerAlerts(loot)
                     delay(7000)
-                    withContext(Dispatchers.Main) { stopAlerts() }
+                    stopAlerts()
                 } else {
                     fullBmp.recycle()
                 }
