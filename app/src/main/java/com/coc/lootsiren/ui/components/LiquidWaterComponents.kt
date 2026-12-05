@@ -623,3 +623,108 @@ fun LiquidWaterDownloadProgressCard(
         }
     }
 }
+
+@Composable
+fun IndiaServerClockBanner(
+    baseServerEpochMs: Long,
+    baseElapsedRealtimeMs: Long,
+    accentColor: Color = Color(0xFFF5B041)
+) {
+    var istTimeStr by remember { mutableStateOf("--:--:-- --") }
+    var istDateStr by remember { mutableStateOf("Syncing IST...") }
+
+    LaunchedEffect(baseServerEpochMs, baseElapsedRealtimeMs) {
+        val zone = java.time.ZoneId.of("Asia/Kolkata")
+        val timeFmt = java.time.format.DateTimeFormatter.ofPattern("hh:mm:ss a", java.util.Locale.ENGLISH)
+        val dateFmt = java.time.format.DateTimeFormatter.ofPattern("EEE, dd MMM yyyy", java.util.Locale.ENGLISH)
+        while (true) {
+            val trustedEpoch = if (baseServerEpochMs > 0L) {
+                baseServerEpochMs + (android.os.SystemClock.elapsedRealtime() - baseElapsedRealtimeMs)
+            } else {
+                System.currentTimeMillis()
+            }
+            val zdt = java.time.Instant.ofEpochMilli(trustedEpoch).atZone(zone)
+            istTimeStr = zdt.format(timeFmt)
+            istDateStr = zdt.format(dateFmt)
+            kotlinx.coroutines.delay(1000L)
+        }
+    }
+
+    val infiniteTransition = rememberInfiniteTransition(label = "istClockLiquid")
+    val wavePhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing)),
+        label = "istWave"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF0C121D))
+            .border(
+                1.1.dp,
+                Brush.horizontalGradient(listOf(Color(0xFFFF9933), Color.White.copy(alpha = 0.7f), Color(0xFF138808))),
+                RoundedCornerShape(16.dp)
+            )
+    ) {
+        Canvas(modifier = Modifier.matchParentSize()) {
+            val w = size.width
+            val h = size.height
+            val waterY = h * 0.56f
+            val p = Path().apply {
+                moveTo(0f, h)
+                for (i in 0..30) {
+                    val x = (i / 30f) * w
+                    val y = waterY + sin((x / w) * 2.2f * PI + wavePhase).toFloat() * 4.5f
+                    lineTo(x, y)
+                }
+                lineTo(w, h)
+                close()
+            }
+            drawPath(
+                p,
+                brush = Brush.horizontalGradient(
+                    listOf(
+                        Color(0xFFFF9933).copy(alpha = 0.14f),
+                        accentColor.copy(alpha = 0.12f),
+                        Color(0xFF138808).copy(alpha = 0.16f)
+                    )
+                )
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("🇮🇳 INDIA SERVER CLOCK (IST)", color = accentColor, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.7.sp)
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50.dp))
+                            .background(Color(0xFF2ECC71).copy(alpha = 0.2f))
+                            .padding(horizontal = 6.dp, vertical = 1.dp)
+                    ) {
+                        Text("SYNCED", color = Color(0xFF2ECC71), fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+                Text(istDateStr, color = TextSecondary, fontSize = 11.sp)
+            }
+
+            Text(
+                text = istTimeStr,
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.6.sp
+            )
+        }
+    }
+}
