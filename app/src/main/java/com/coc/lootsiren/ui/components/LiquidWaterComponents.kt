@@ -1153,3 +1153,122 @@ fun Mandatory3DWaterSphereHero(
         }
     }
 }
+
+@Composable
+fun Broadcast3DBubblePhysicsCard(
+    message: String,
+    accentColor: Color = Color(0xFFF5B041),
+    onOpenPopup: (() -> Unit)? = null
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "bcast3DBubblePhys")
+    val phase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing)),
+        label = "bcastBubblePhase"
+    )
+    val verticalPulse by infiniteTransition.animateFloat(
+        initialValue = -6f,
+        targetValue = 6f,
+        animationSpec = infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "bcastUpDownPulse"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .offset(y = verticalPulse.dp)
+            .shadow(16.dp, RoundedCornerShape(20.dp), spotColor = accentColor)
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color(0xFF0E1523))
+            .border(
+                1.3.dp,
+                Brush.horizontalGradient(listOf(accentColor, Color(0xFF2ECC71), accentColor)),
+                RoundedCornerShape(20.dp)
+            )
+            .clickable(enabled = onOpenPopup != null) { onOpenPopup?.invoke() }
+    ) {
+        Canvas(modifier = Modifier.matchParentSize()) {
+            val w = size.width
+            val h = size.height
+            val baseWaterY = h * 0.62f
+
+            val wave = Path().apply {
+                moveTo(0f, h)
+                for (i in 0..32) {
+                    val x = (i / 32f) * w
+                    val y = baseWaterY + sin((x / w) * 2.4f * PI + phase).toFloat() * 5f
+                    lineTo(x, y)
+                }
+                lineTo(w, h)
+                close()
+            }
+            drawPath(wave, color = accentColor.copy(alpha = 0.16f))
+
+            // 3D Bubbles moving up and down with sinusoidal buoyancy
+            val bubbles = listOf(
+                Triple(0.14f, 6f, 1.0f),
+                Triple(0.36f, 8.5f, 2.2f),
+                Triple(0.62f, 5.5f, 3.6f),
+                Triple(0.84f, 7.5f, 4.8f)
+            )
+            bubbles.forEach { (xf, r, offsetSeed) ->
+                val bx = w * xf
+                val normOsc = ((sin((phase + offsetSeed).toDouble()) + 1.0) * 0.5).toFloat()
+                val by = (h * 0.84f) - normOsc * (h * 0.66f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.55f),
+                            accentColor.copy(alpha = 0.42f),
+                            Color(0xFF2ECC71).copy(alpha = 0.12f)
+                        ),
+                        center = Offset(bx - r * 0.25f, by - r * 0.25f),
+                        radius = r * 1.3f
+                    ),
+                    radius = r,
+                    center = Offset(bx, by)
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .shadow(8.dp, CircleShape, spotColor = accentColor)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(listOf(Color.White.copy(alpha = 0.35f), accentColor.copy(alpha = 0.28f)))
+                    )
+                    .border(1.dp, accentColor.copy(alpha = 0.8f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.Campaign, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    "LIVE BROADCAST • 3D BUBBLE STREAM",
+                    color = accentColor,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.7.sp
+                )
+                Text(
+                    message,
+                    color = TextPrimary,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
