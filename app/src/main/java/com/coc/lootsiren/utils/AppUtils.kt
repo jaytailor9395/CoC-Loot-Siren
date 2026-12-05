@@ -1,6 +1,7 @@
 package com.coc.lootsiren.utils
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.AppOpsManager
 import android.app.usage.UsageStatsManager
 import android.content.Context
@@ -8,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
 import androidx.core.content.ContextCompat
@@ -15,8 +17,7 @@ import androidx.core.content.ContextCompat
 object AppUtils {
     const val COC_PACKAGE = "com.supercell.clashofclans"
 
-    fun hasOverlayPermission(context: Context): Boolean =
-        Settings.canDrawOverlays(context)
+    fun hasOverlayPermission(context: Context): Boolean = Settings.canDrawOverlays(context)
 
     fun hasNotificationPermission(context: Context): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -31,6 +32,24 @@ object AppUtils {
             context.packageName
         )
         return mode == AppOpsManager.MODE_ALLOWED
+    }
+
+    fun isBatteryOptimizedIgnored(context: Context): Boolean {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        return pm.isIgnoringBatteryOptimizations(context.packageName)
+    }
+
+    @SuppressLint("BatteryLife")
+    fun requestIgnoreBatteryOptimization(context: Context) {
+        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+    }
+
+    fun openAppDetailsSettings(context: Context) {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
     }
 
     fun openOverlaySettings(context: Context) {
@@ -61,6 +80,19 @@ object AppUtils {
             context.startActivity(launchIntent)
             true
         } else false
+    }
+
+    fun searchCostForTH(th: Int): Int = when (th) {
+        in 1..7 -> 250
+        8 -> 500
+        9 -> 750
+        10 -> 900
+        11 -> 1000
+        12 -> 1100
+        13 -> 1200
+        14 -> 1300
+        15 -> 1400
+        else -> 1500
     }
 
     fun formatCompact(num: Int): String = when {

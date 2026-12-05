@@ -15,17 +15,25 @@ data class LootConfig(
     val minDark: Int = 6000,
     val minTrophies: Int = 25,
     val useOrLogic: Boolean = false,
+    val sirenMode: Int = 1,
+    val customSirenUri: String = "",
     val ttsEnabled: Boolean = true,
     val flashEnabled: Boolean = true,
     val vibrateEnabled: Boolean = true,
+    val vibePattern: Int = 0,
     val headphoneOnly: Boolean = false,
     val scanIntervalMs: Long = 1500L,
-    val customSirenUri: String = "",
+    val thLevel: Int = 14,
+    val autoScreenshot: Boolean = true,
+    val afkTimeoutMin: Int = 5,
+    val bubbleAlpha: Float = 0.92f,
     val cropX: Float = 0.04f,
     val cropY: Float = 0.11f,
     val cropW: Float = 0.24f,
     val cropH: Float = 0.22f
-)
+) {
+    fun toShareCode(): String = "COC#$minGold#$minElixir#$minDark#$minTrophies#${if (useOrLogic) 1 else 0}"
+}
 
 class PrefsManager(private val context: Context) {
     companion object {
@@ -35,12 +43,18 @@ class PrefsManager(private val context: Context) {
         val MIN_DARK = intPreferencesKey("min_dark")
         val MIN_TROPHIES = intPreferencesKey("min_trophies")
         val USE_OR_LOGIC = booleanPreferencesKey("use_or_logic")
+        val SIREN_MODE = intPreferencesKey("siren_mode")
+        val CUSTOM_SIREN_URI = stringPreferencesKey("custom_siren_uri")
         val TTS_ENABLED = booleanPreferencesKey("tts_enabled")
         val FLASH_ENABLED = booleanPreferencesKey("flash_enabled")
         val VIBRATE_ENABLED = booleanPreferencesKey("vibrate_enabled")
+        val VIBE_PATTERN = intPreferencesKey("vibe_pattern")
         val HEADPHONE_ONLY = booleanPreferencesKey("headphone_only")
         val SCAN_INTERVAL = longPreferencesKey("scan_interval")
-        val CUSTOM_SIREN_URI = stringPreferencesKey("custom_siren_uri")
+        val TH_LEVEL = intPreferencesKey("th_level")
+        val AUTO_SCREENSHOT = booleanPreferencesKey("auto_screenshot")
+        val AFK_TIMEOUT = intPreferencesKey("afk_timeout")
+        val BUBBLE_ALPHA = floatPreferencesKey("bubble_alpha")
         val CROP_X = floatPreferencesKey("crop_x")
         val CROP_Y = floatPreferencesKey("crop_y")
         val CROP_W = floatPreferencesKey("crop_w")
@@ -55,12 +69,18 @@ class PrefsManager(private val context: Context) {
             minDark = p[MIN_DARK] ?: 6000,
             minTrophies = p[MIN_TROPHIES] ?: 25,
             useOrLogic = p[USE_OR_LOGIC] ?: false,
+            sirenMode = p[SIREN_MODE] ?: 1,
+            customSirenUri = p[CUSTOM_SIREN_URI] ?: "",
             ttsEnabled = p[TTS_ENABLED] ?: true,
             flashEnabled = p[FLASH_ENABLED] ?: true,
             vibrateEnabled = p[VIBRATE_ENABLED] ?: true,
+            vibePattern = p[VIBE_PATTERN] ?: 0,
             headphoneOnly = p[HEADPHONE_ONLY] ?: false,
             scanIntervalMs = p[SCAN_INTERVAL] ?: 1500L,
-            customSirenUri = p[CUSTOM_SIREN_URI] ?: "",
+            thLevel = p[TH_LEVEL] ?: 14,
+            autoScreenshot = p[AUTO_SCREENSHOT] ?: true,
+            afkTimeoutMin = p[AFK_TIMEOUT] ?: 5,
+            bubbleAlpha = p[BUBBLE_ALPHA] ?: 0.92f,
             cropX = p[CROP_X] ?: 0.04f,
             cropY = p[CROP_Y] ?: 0.11f,
             cropW = p[CROP_W] ?: 0.24f,
@@ -82,18 +102,41 @@ class PrefsManager(private val context: Context) {
         }
     }
 
-    suspend fun updateAlerts(tts: Boolean, flash: Boolean, vibrate: Boolean, headphone: Boolean, interval: Long) {
+    suspend fun importShareCode(code: String): Boolean {
+        val parts = code.trim().split("#")
+        if (parts.size < 6 || parts[0] != "COC") return false
+        val g = parts[1].toIntOrNull() ?: return false
+        val e = parts[2].toIntOrNull() ?: return false
+        val d = parts[3].toIntOrNull() ?: return false
+        val t = parts[4].toIntOrNull() ?: return false
+        val orMode = parts[5] == "1"
+        updateTargets(g, e, d, t, orMode)
+        return true
+    }
+
+    suspend fun updateAlerts(sirenMode: Int, tts: Boolean, flash: Boolean, vibrate: Boolean, vibePattern: Int, headphone: Boolean) {
         context.dataStore.edit {
+            it[SIREN_MODE] = sirenMode
             it[TTS_ENABLED] = tts
             it[FLASH_ENABLED] = flash
             it[VIBRATE_ENABLED] = vibrate
+            it[VIBE_PATTERN] = vibePattern
             it[HEADPHONE_ONLY] = headphone
-            it[SCAN_INTERVAL] = interval
         }
     }
 
     suspend fun setCustomSiren(uri: String) {
         context.dataStore.edit { it[CUSTOM_SIREN_URI] = uri }
+    }
+
+    suspend fun updateProSettings(interval: Long, th: Int, screenshot: Boolean, afkMin: Int, alpha: Float) {
+        context.dataStore.edit {
+            it[SCAN_INTERVAL] = interval
+            it[TH_LEVEL] = th
+            it[AUTO_SCREENSHOT] = screenshot
+            it[AFK_TIMEOUT] = afkMin
+            it[BUBBLE_ALPHA] = alpha
+        }
     }
 
     suspend fun updateCrop(x: Float, y: Float, w: Float, h: Float) {
@@ -103,5 +146,9 @@ class PrefsManager(private val context: Context) {
             it[CROP_W] = w.coerceIn(0.08f, 1f - it[CROP_X]!!)
             it[CROP_H] = h.coerceIn(0.08f, 1f - it[CROP_Y]!!)
         }
+    }
+
+    suspend fun resetCropDefault() {
+        updateCrop(0.04f, 0.11f, 0.24f, 0.22f)
     }
 }

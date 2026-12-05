@@ -1,6 +1,7 @@
 package com.coc.lootsiren.service
 
 import android.app.*
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -14,6 +15,7 @@ import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.*
+import android.provider.MediaStore
 import android.speech.tts.TextToSpeech
 import androidx.core.app.NotificationCompat
 import com.coc.lootsiren.MainActivity
@@ -50,6 +52,8 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
     private var consecutiveHits = 0
     private var lastWidth = 0
     private var lastHeight = 0
+    private var lastActivityTime = System.currentTimeMillis()
+    private var lastFrameSig = ""
 
     private var mediaProjection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
@@ -71,6 +75,7 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
             prefs = prefs,
             onTogglePause = {
                 isPaused = !isPaused
+                lastActivityTime = System.currentTimeMillis()
                 isPaused
             },
             onStopSiren = { stopAlerts() },
@@ -94,7 +99,6 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        // Re-bind VirtualDisplay when switching Portrait -> Landscape (CoC)
         rebuildVirtualDisplayIfSizeChanged()
         hud.destroyAll()
         hud.showBubble()
@@ -109,9 +113,7 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
         startForegroundNotification()
         hud.showBubble()
 
-        if (intent?.action == ACTION_SHOW_HUD) {
-            return START_STICKY
-        }
+        if (intent?.action == ACTION_SHOW_HUD) return START_STICKY
 
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED) ?: Activity.RESULT_CANCELED
         val data: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -200,14 +202,30 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
                 delay(config.scanIntervalMs)
                 if (isPaused) continue
 
+                if (config.afkTimeoutMin > 0 &&
+                    System.currentTimeMillis() - lastActivityTime > config.afkTimeoutMin * 60_000L
+                ) {
+                    withContext(Dispatchers.Main) { stopSelf() }
+                    break
+                }
+
                 withContext(Dispatchers.Main) {
                     rebuildVirtualDisplayIfSizeChanged()
                     hud.showBubble()
                 }
 
-                val frame = captureCroppedFrame() ?: continue
-                val loot = ocrEngine.analyzeBitmap(frame)
-                frame.recycle()
+                val pair = captureFullAndCroppedFrame() ?: continue
+                val fullBmp = pair.first
+                val cropBmp = pair.second
+
+                val loot = ocrEngine.analyzeBitmap(cropBmp)
+                cropBmp.recycle()
+
+                val sig = "${loot.gold}-${loot.elixir}"
+                if (sig != lastFrameSig && (loot.gold > 0 || loot.elixir > 0)) {
+                    lastFrameSig = sig
+                    lastActivityTime = System.currentTimeMillis()
+                }
 
                 LootHistoryStore.recordScan(loot.gold, loot.elixir)
 
@@ -220,18 +238,23 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
                     if (consecutiveHits >= 2) {
                         consecutiveHits = 0
                         LootHistoryStore.addJackpot(loot.gold, loot.elixir, loot.darkElixir)
+                        if (config.autoScreenshot) saveJackpotScreenshot(fullBmp)
+                        fullBmp.recycle()
                         withContext(Dispatchers.Main) { triggerAlerts(loot) }
                         delay(8000)
                         withContext(Dispatchers.Main) { stopAlerts() }
+                    } else {
+                        fullBmp.recycle()
                     }
                 } else {
                     consecutiveHits = 0
+                    fullBmp.recycle()
                 }
             }
         }
     }
 
-    private fun captureCroppedFrame(): Bitmap? {
+    private fun captureFullAndCroppedFrame(): Pair<Bitmap, Bitmap>? {
         val image = imageReader?.acquireLatestImage() ?: return null
         return try {
             val plane = image.planes[0]
@@ -253,13 +276,28 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
             val ch = (image.height * config.cropH).toInt().coerceIn(10, image.height - cy)
 
             val cropped = Bitmap.createBitmap(fullBitmap, cx, cy, cw, ch)
-            fullBitmap.recycle()
-            cropped
+            Pair(fullBitmap, cropped)
         } catch (e: Exception) {
             null
         } finally {
             image.close()
         }
+    }
+
+    private fun saveJackpotScreenshot(bitmap: Bitmap) {
+        try {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, "CoC_Jackpot_${System.currentTimeMillis()}.jpg")
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/CoCLootSiren")
+            }
+            val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            uri?.let {
+                contentResolver.openOutputStream(it)?.use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                }
+            }
+        } catch (_: Exception) {}
     }
 
     private fun matchesTarget(loot: ParsedLoot): Boolean {
@@ -271,7 +309,7 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
 
     private fun triggerAlerts(loot: ParsedLoot) {
         hud.showJackpotBanner(loot)
-        sirenEngine.startSiren(1, config.headphoneOnly)
+        sirenEngine.startSiren(config.sirenMode, config.headphoneOnly, config.customSirenUri)
 
         if (config.ttsEnabled && ttsReady) {
             val msg = "Jackpot loot! ${AppUtils.formatCompact(loot.gold)} Gold, ${AppUtils.formatCompact(loot.elixir)} Elixir"
@@ -280,7 +318,12 @@ class LootScannerService : Service(), TextToSpeech.OnInitListener {
 
         if (config.vibrateEnabled) {
             val vib = getSystemService(Vibrator::class.java)
-            vib?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 400, 200, 400), 0))
+            val pattern = when (config.vibePattern) {
+                1 -> longArrayOf(0, 150, 100, 150, 500) // Heartbeat
+                2 -> longArrayOf(0, 800, 200) // Long Buzz
+                else -> longArrayOf(0, 400, 200, 400) // Pulse
+            }
+            vib?.vibrate(VibrationEffect.createWaveform(pattern, 0))
         }
 
         if (config.flashEnabled) {
